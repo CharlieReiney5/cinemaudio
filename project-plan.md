@@ -1,6 +1,6 @@
 # Project Plan: Agentic Audiobook Studio
 
-**Status:** Early draft — v0.1 (September 2026)
+**Status:** Early draft — v0.2 (September 2026) — POC is now CLI-first (see §6, §7)
 **Author:** Charlie Reiney
 **One-liner:** Upload a PDF or document, get back a finished audiobook — with an optional full-cast, scored production for novels and character-driven stories.
 
@@ -50,6 +50,8 @@ The same engine should also handle **nonfiction** — textbooks, poetry, histori
 ---
 
 ## 3. User Flow
+
+> **POC note (CLI-first):** the flow below describes the eventual web product. In the local CLI POC, the same steps map to commands and prompts: "upload" = pass a file path, the disclosure is a one-time logged confirmation on first run, the estimate is `audiobook estimate <file>`, the payment gate is a "proceed? [y/N]" prompt (you pay provider bills directly), and review means listening to sample files and approving casting in the terminal. See §6 and §7.
 
 1. **Upload** — user drops a PDF/DOCX (or pastes text).
 2. **Disclosure** — user checks a box affirming they hold the rights / are not infringing copyright. Processing is blocked until checked (§9).
@@ -136,7 +138,7 @@ This is where the budget lives or dies. 2026 pricing landscape (per **1M charact
 
 **Recommendation for the MVP — a two-tier strategy:**
 
-1. **Default tier: self-hosted Kokoro.** $0 marginal cost per book, 54 voices (enough for narrator + a few distinct characters), surprisingly natural. Its limits (no cloning, limited emotion control, English-centric) are acceptable for v0.1. Run it as a Docker sidecar with its OpenAI-compatible endpoint so the TTS provider is swappable later.
+1. **Default tier: self-hosted Kokoro.** $0 marginal cost per book, 54 voices (enough for narrator + a few distinct characters), surprisingly natural. Its limits (no cloning, limited emotion control, English-centric) are acceptable for v0.1. For the local CLI POC, run it directly as a Python library (`pip install kokoro`, plus `espeak-ng` and `ffmpeg` from Homebrew; ~300 MB model download on first run) behind a small TTS interface so the provider is swappable later. When/if this becomes a hosted web service, run it as a Docker sidecar with its OpenAI-compatible endpoint instead.
 2. **Premium tier (optional, user-pays): ElevenLabs** for casted productions where voice quality *is* the product. Pass the cost through or gate it behind a higher plan.
 
 This gives you a near-zero marginal cost baseline and a quality upsell path. Avoid building your own voice models — that's a research project, not an MVP.
@@ -157,7 +159,26 @@ The casting director agent doesn't need to *generate* voices — it **selects fr
 }
 ```
 
-- With Kokoro: 54 voices is a workable casting pool; the agent picks from voice sample descriptions. Cap speaking characters at ~6–8 for MVP (minor characters share a "townsfolk" voice or fall back to narrator).
+- With Kokoro: only ~28 of the 54 voices are English (20 American, 8 British); the rest are other languages. The agent picks from a **voice catalog file** (`voices.json`) that we write once: voice ID, accent, gender, grade, and a short human-written tone description. Voice IDs alone only encode accent and gender, so without descriptions the agent can't tell voices apart. Cap speaking characters at ~6–8 for MVP (minor characters share a "townsfolk" voice or fall back to narrator).
+- **Catalog validation (code):** reject any `voice_id` not in the catalog, and reject two characters mapped to the same voice.
+- **Starting shortlist (12 voices, Sept 2026).** Grades are from the official [VOICES.md](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) and estimate training-data quality/quantity; higher-grade voices sound more reliable on long passages. Tone descriptions still need to be written by listening (demo: [Kokoro-TTS Space](https://huggingface.co/spaces/hexgrad/Kokoro-TTS)).
+
+  | Voice | Grade | Type |
+  |---|---|---|
+  | `af_heart` | A | American F |
+  | `af_bella` | A- | American F |
+  | `af_nicole` | B- | American F |
+  | `af_sarah` | C+ | American F |
+  | `af_kore` | C+ | American F |
+  | `bf_emma` | B- | British F |
+  | `bf_isabella` | C | British F |
+  | `am_michael` | C+ | American M |
+  | `am_fenrir` | C+ | American M |
+  | `am_puck` | C+ | American M |
+  | `bm_george` | C | British M |
+  | `bm_fable` | C | British M |
+
+  The male bench is thin: only three American males score above D (all C+), and only two British males are C or better. Expect voice reuse or borrowing across accents in male-heavy casts.
 - With ElevenLabs: 4,000+ voices + cloning enable much finer matching — the premium tier's selling point.
 - **UX:** the review step (§3) plays 10-second samples of each cast voice reading that character's first line. User can swap or approve.
 
@@ -206,14 +227,18 @@ The cheapest stack makes the unit economics trivially viable even for a free tie
 - **Ingestion:** Docling (primary) + PyMuPDF (fallback)
 - **Orchestration:** LangGraph (decided Sept 2026) — checkpointed stages, retries, human approval gates, and a payment-gated pause node before synthesis
 - **LLM for agents:** cheap tier (GPT-4o-mini / Haiku class) for scriptwriter, casting, creative, editor; keep prompts versioned
-- **TTS default:** self-hosted Kokoro via Docker (OpenAI-compatible endpoint)
+- **TTS default:** local Kokoro as a Python library (Docker/OpenAI-compatible endpoint only if hosted later)
 - **TTS premium:** ElevenLabs (user-pays)
 - **Music/SFX:** curated Pixabay + Incompetech + Freesound library, licensed per project
 - **Audio:** ffmpeg/pydub mixing, −16 LUFS normalization, MP3 + M4B output
-- **App:** start as a **local CLI or simple web app** (FastAPI + minimal frontend) — no mobile, no accounts beyond the basics
+- **App:** **local CLI first** (decided Sept 2026). Python 3.10+ managed with `uv`; commands `audiobook init` (checks Python, ffmpeg, espeak-ng, API key), `estimate`, and `produce`. Each stage is a plain function so a web app (FastAPI + minimal frontend) can wrap the same pipeline later. No mobile, no accounts.
+- **Setup requirements:** `uv`, `ffmpeg`, `espeak-ng` (all via Homebrew); an Anthropic API key (env var or `.env`) needed only once LLM agents arrive (Phase 2+; Phase 0 needs none). Keep provider and model names in config so they're swappable.
+- **Project folders:** each run writes to `projects/<name>/` (clean text → script.json → cast.json → clips/ → out/). Stages skip work whose artifact already exists, so a failed run resumes.
 - **Storage:** local filesystem for MVP; object storage when multi-user
 
 ### Business model: pass-through pricing (decided Sept 2026)
+
+> **Deferred for the CLI POC:** no Stripe or billing in the local tool. The free estimate and "proceed? [y/N]" confirmation stay; payment returns with the web product.
 
 - **Free:** upload, disclosure, mode/tier selection, and the full cost estimate.
 - **Paid:** everything from TTS synthesis onward. The user pays the estimated production cost before synthesis begins — no substantial compute happens until payment clears.
@@ -226,11 +251,12 @@ The cheapest stack makes the unit economics trivially viable even for a free tie
 
 ## 7. Roadmap
 
-- **Phase 0 — Spike (1–2 weeks):** Ingest one PDF → Kokoro narration → MP3. Prove the boring path end-to-end. No agents yet.
-- **Phase 1 — Standard mode (2–4 weeks):** chapter-aware narration, M4B chapters, disclosure checkbox, free cost estimate, Stripe payment gate before synthesis, basic web UI.
-- **Phase 2 — Script pipeline (3–4 weeks):** scriptwriter agent + character bible + mechanical QA. Narrator + dialogue attribution working on one test novel.
-- **Phase 3 — Casted mode v0 (4–6 weeks):** casting director + creative director agents, music bed mixing, sample-based review UI with approval gate.
+- **Phase 0 — Spike (1–2 weeks):** local CLI. Plain-text file (start with "A Scandal in Bohemia"; PDF/DOCX later) → Kokoro single-voice narration → ffmpeg → MP3. Includes `audiobook init` environment checks. Prove the boring path end-to-end. No agents, no API key.
+- **Phase 1 — Standard mode (2–4 weeks):** PDF/DOCX ingestion, chapter-aware narration, M4B chapters, one-time rights confirmation, `estimate` command and confirm prompt, resumable project folders. (Web UI and Stripe deferred.)
+- **Phase 2 — Script pipeline (3–4 weeks):** scriptwriter agent + character bible + mechanical QA. Narrator + dialogue attribution working on one test novel. Also: write the Kokoro voice catalog (`voices.json`) from the shortlist in §5.4 by listening to each voice.
+- **Phase 3 — Casted mode v0 (4–6 weeks):** casting director + creative director agents, music bed mixing, terminal approval gate with sample clips.
 - **Phase 4 — Harden:** regeneration loops, nonfiction mode, cost dashboards, premium ElevenLabs tier.
+- **Later — Web product:** wrap the pipeline in FastAPI + frontend, add Stripe payment gate, hosted Kokoro (Docker).
 
 **Suggested test corpus:** "A Scandal in Bohemia" (Sherlock Holmes short story — first pipeline test, ~10k words), then *The Great Gatsby* (full-novel proof run, ~47k words; US public domain since 2021). Public domain = zero rights risk while iterating. A public-domain nonfiction work can round out nonfiction-mode testing later.
 
@@ -256,6 +282,7 @@ Suggested clickwrap (checkbox, required, with a link to full Terms):
 > ☐ I confirm that I have the legal right to convert this text into an audiobook — because I am the copyright holder, I have the copyright holder's permission, or the work is in the public domain / licensed for this use. I understand I am responsible for ensuring my upload does not infringe anyone's copyright, and that [AppName] may remove content and suspend accounts for violations.
 
 Design notes:
+- **CLI POC:** a one-time confirmation on first run (typed `yes`), logged with timestamp and document hash. Same intent, no web form.
 - **Block processing** until the box is checked; log the timestamp, IP, and document hash with the affirmation.
 - Repeat a shorter affirmation at download time for casted productions (derivative-work implications are stronger there).
 - Consider upload-side signals later: ISBN detection, known-publisher watermarks, file metadata checks — as *signals for review*, not automated legal judgments.
@@ -269,7 +296,7 @@ Design notes:
 2. First test book? — ✅ **decided:** "A Scandal in Bohemia" (Holmes short story) first, then *The Great Gatsby* (Sept 2026).
 3. Orchestration — ✅ **decided: LangGraph** (Sept 2026).
 4. Is the premium ElevenLabs tier a launch feature or a later upsell? (Fits naturally with the pass-through model — still open.)
-5. Web app from day one, or CLI-first until the pipeline is solid?
+5. Web app from day one, or CLI-first until the pipeline is solid? — ✅ **decided: CLI-first** (Sept 2026).
 6. Pricing — ✅ **decided: pass-through** — free estimate, payment required before TTS synthesis. Platform margin TBD.
 
 ---
