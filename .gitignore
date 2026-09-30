@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Environments / secrets
+.venv/
+.env
+
+# Generated audiobook projects (audio, clips, manifests)
+projects/
+
+# Model caches (Kokoro/Hugging Face, spaCy, torch) if redirected into the repo
+.cache/
+huggingface/
+*.pt
+*.pth
+
+# OS
+.DS_Store
