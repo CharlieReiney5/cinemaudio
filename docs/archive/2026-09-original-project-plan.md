@@ -1,3 +1,8 @@
+> **Archived (December 2026).** This was the original commercial plan for "Agentic Audiobook Studio".
+> The project is now **cinemaudio-agent**, an open-source portfolio project with bring-your-own-key
+> providers, so the pricing, payments and hosted-product sections no longer apply. The cost and
+> provider research (§5) is still useful background. Current docs live in [`docs/product/`](../product/).
+
 # Project Plan: Agentic Audiobook Studio
 
 **Status:** Early draft — v0.1 (September 2026)

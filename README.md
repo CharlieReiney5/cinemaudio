@@ -1,18 +1,31 @@
-# Agentic Audiobook Studio
+# cinemaudio-agent
 
-Upload a PDF or document, get back a finished audiobook — with an optional
-full-cast, scored production for novels and character-driven stories.
+Turn text into **cinematic audio**: an open-source, agentic pipeline that adapts books and
+nonfiction into multi-voice productions with a musical score and sound effects.
 
-## Contents
+- **Fiction:** narration and casted dialogue, scored and sound-designed scene by scene.
+- **Nonfiction and textbooks:** a faithful multi-voice narration (for example host + expert)
+  that keeps the source's content and structure, paced with music.
+- **Bring your own providers:** swap the script LLM, voice, music and sound-effects providers
+  in config and use your own API keys. A free local stack runs with no keys.
 
-- `project-plan.md` — the full project plan: vision, MVP scope, agent
-  architecture, cost-first technical research, pricing model, roadmap.
-- `test-corpus/` — public-domain test texts (Project Gutenberg):
-  - `a-scandal-in-bohemia.txt` — first pipeline test (~8.5k words)
-  - `the-great-gatsby.txt` — full-novel proof run (~48k words)
-  - `the-adventures-of-sherlock-holmes.txt` — full collection, bonus (~108k words)
+> Status: planning. No code yet. See the product docs below.
 
-## Quick start
+## Docs
 
-See `project-plan.md` §7 (Roadmap). Phase 0: ingest one PDF → Kokoro
-narration → MP3. No agents yet — prove the boring path first.
+- [`docs/product/one-pager.md`](docs/product/one-pager.md): the why, positioning and success measures
+- [`docs/product/prd.md`](docs/product/prd.md): requirements, provider design and open questions
+- [`docs/product/project-plan.md`](docs/product/project-plan.md): phases in priority order
+- [`docs/archive/`](docs/archive/): the original September 2026 plan
+
+## Test corpus
+
+Public-domain texts from Project Gutenberg in [`test-corpus/`](test-corpus/):
+
+- `a-scandal-in-bohemia.txt`: first pipeline test (about 8.5k words)
+- `the-great-gatsby.txt`: full-novel run (about 48k words)
+- `the-adventures-of-sherlock-holmes.txt`: full collection (about 108k words)
+
+## Rights
+
+Only adapt text you have the right to use. Demos in this repo use public-domain works.

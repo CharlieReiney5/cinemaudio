@@ -1,0 +1,163 @@
+# cinemaudio-agent: Product Requirements
+
+**Status:** Draft v0.2, December 2026 · **Owner:** Charlie Reiney
+**Companion docs:** [one-pager.md](one-pager.md) (why and what), [project-plan.md](project-plan.md) (phases).
+**Approach:** follows the `writing-prds` principles from [lenny-skills](https://github.com/refoundai/lenny-skills): lead with the problem, define success before features, state non-goals, keep it short, prefer working prototypes over long specs, and leave room for engineering judgment.
+
+---
+
+## 1. Problem statement
+
+People who want to *listen* to a book or a textbook get either a flat single-voice read, a closed casted audiobook product, or a podcast-style summary that drops most of the content. There is no open, extensible pipeline that (a) treats music and sound design as part of the storytelling and (b) turns dense nonfiction into an engaging multi-voice listen **without losing the source**.
+
+## 2. Positioning
+
+- **Not** a better ElevenLabs multicast. That product already does casted audiobooks well. We may even use ElevenLabs as one voice provider.
+- **Is** an open-source reference pipeline for *cinematic* audio adaptations, with two signature features:
+  1. **Score and sound design** that follow the story beat by beat.
+  2. **Nonfiction to multi-voice narration** that stays faithful to the source.
+- **Is** a portfolio and learning project. Code clarity, tests and a great demo matter more than feature count.
+
+## 3. Users and core jobs
+
+| User | Job to be done |
+|---|---|
+| Developer or reviewer browsing GitHub | "Show me this person can design and ship an agentic system that produces something impressive." |
+| Hobbyist adapter | "Turn this public-domain story into something that sounds like a radio drama." |
+| Learner | "Let me listen to this textbook chapter in a way that keeps my attention and doesn't skip the content." |
+
+## 4. Success metrics
+
+Same as the one-pager, restated as acceptance checks:
+
+- **M1 Score lift:** blind A/B of plain vs. scored render on 3 scenes; most listeners prefer scored.
+- **M2 Faithfulness:** nonfiction coverage check passes (all headings, defined terms and figures-in-text referenced), plus a manual spot-check of one chapter.
+- **M3 Swappability:** one project renders on two provider stacks by changing config only; no code edits.
+- **M4 Onboarding:** a new user runs the free stack from the README and hears output quickly (target under 15 minutes on a laptop).
+- **M5 Cost visibility:** every paid run prints an estimate before rendering and an actual cost after.
+
+## 5. Requirements
+
+Priorities: **P0** = needed for the first public demo, **P1** = needed for a solid v1, **P2** = nice to have.
+
+### 5.1 Pipeline and script contract
+
+| ID | Requirement | Priority |
+|---|---|---|
+| PIPE-1 | Ingest TXT and EPUB; PDF and DOCX next. Output clean structured text (chapters, headings, paragraphs). | P0 (TXT, EPUB) / P1 (PDF, DOCX) |
+| PIPE-2 | A typed, versioned **script format** (JSON with a schema) is the only input to casting, sound design and rendering. Each line has an id, speaker, text, and optional cues. | P0 |
+| PIPE-3 | Stages are idempotent and cached by content hash, so a rerun only redoes what changed. | P0 |
+| PIPE-4 | Any single line, cue or scene can be regenerated without re-rendering the rest. | P1 |
+| PIPE-5 | CLI: `cinemaudio init`, `adapt`, `cast`, `score`, `render`, `mix`, `review`, and `run` for all of them. | P0 |
+| PIPE-6 | Human checkpoints: after script, after casting, after scoring, with short preview renders. | P1 |
+
+### 5.2 Differentiator A: music and sound effects (highest priority)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| SND-1 | A **sound director** agent reads the script and places cues on it: music beds per scene, transition stingers, ambience (rain, crowd, room tone) and spot SFX (door, footsteps, gunshot) tied to specific lines. | P0 |
+| SND-2 | Cue sheet format: each cue has type, anchor (line id and offset), duration or "until scene end", intensity, mood tags and a prompt or library query. It lives next to the script and is human-editable. | P0 |
+| SND-3 | **Musical consistency:** recurring themes (a motif per character, place or idea) are declared once and reused, the way a film score reuses leitmotifs. | P1 |
+| SND-4 | **Mixing rules in code:** dialogue always wins. Music ducks under speech (target about -18 to -20 dB below dialogue), crossfades at scene breaks, SFX timed to the word, final loudness -16 LUFS integrated, true peak below -1 dBTP. | P0 |
+| SND-5 | **Restraint dial:** a project setting from `subtle` (audiobook with light underscore) to `cinematic` (radio-drama density). | P1 |
+| SND-6 | Every asset keeps its source and license metadata; `cinemaudio credits` prints an attribution file. | P0 |
+| SND-7 | Nonfiction sound design: intro and outro music, section bumpers, gentle beds under recaps, no busy SFX under dense explanation. | P1 |
+
+### 5.3 Differentiator B: nonfiction to multi-voice narration
+
+| ID | Requirement | Priority |
+|---|---|---|
+| NF-1 | Formats, chosen per project: **Host + Expert** (host frames and asks, expert explains), **Lecture + Student** (narrator teaches, a student voice asks the questions a reader would), **Two-host conversation** (podcast style). | P0 (Host + Expert) / P1 (others) |
+| NF-2 | **Faithfulness rule:** the adaptation covers every section in order, keeps definitions, key terms, numbers and examples, and does not add facts that are not in the source. Paraphrase for listening is allowed, invention is not. | P0 |
+| NF-3 | Automated **coverage check:** headings, bold or defined terms, and numbers from the source must appear in the script; misses are reported with line references. | P0 |
+| NF-4 | Handles things that don't read aloud: tables, equations, code, figures become spoken descriptions or are flagged "see the book". | P1 |
+| NF-5 | Learning aids, optional: chapter recap, three recall questions at the end, a "key terms" segment. | P2 |
+| NF-6 | Length control: "faithful" (about source length) vs. "condensed" (marked clearly as a summary). | P2 |
+
+### 5.4 Fiction adaptation
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FIC-1 | Narration vs. dialogue split with speaker attribution, using a rolling character bible across chapters. | P0 |
+| FIC-2 | Verbatim mode (every word of the source, in order) with a mechanical alignment check. | P0 |
+| FIC-3 | Low-confidence attributions are flagged for review rather than guessed silently. | P1 |
+| FIC-4 | Fixed character-to-voice map per project; the same voice everywhere. | P0 |
+
+### 5.5 Providers and bring-your-own-key
+
+| ID | Requirement | Priority |
+|---|---|---|
+| PRV-1 | Four provider types, each behind a small interface: **ScriptLLM**, **Voice (TTS)**, **Music**, **SFX**. Adapters live in their own modules and register by name. | P0 |
+| PRV-2 | Free local default stack: a local or free LLM option, Kokoro for voices, and a curated royalty-free music and SFX library. Runs with no keys. | P0 |
+| PRV-3 | First paid adapters (candidates, confirm during build): Anthropic or OpenAI for scripts; ElevenLabs or OpenAI for voices; ElevenLabs (sound effects and music), Stable Audio or similar for generated SFX and music. | P1 |
+| PRV-4 | Keys come from environment variables or a local `.env` file. Keys are never written to project files, logs, caches or error messages. `.env` is in `.gitignore`. | P0 |
+| PRV-5 | Each adapter declares its capabilities (voices, languages, max duration, emotion control, cost per unit) so agents and the cost estimator can plan around them. | P1 |
+| PRV-6 | Cost estimate before any paid render, actual cost after; optional hard budget cap per run. | P1 |
+| PRV-7 | Mixed stacks are allowed (for example local voices with generated music). | P0 |
+
+Example project config (illustrative, not final):
+
+```toml
+[project]
+title = "A Scandal in Bohemia"
+mode = "fiction"          # or "nonfiction"
+sound = "cinematic"       # subtle | balanced | cinematic
+
+[providers]
+script = "anthropic"      # reads ANTHROPIC_API_KEY
+voice  = "kokoro"         # local, no key
+music  = "library"        # curated royalty-free set
+sfx    = "elevenlabs"     # reads ELEVENLABS_API_KEY
+
+[budget]
+max_usd = 5.00
+```
+
+### 5.6 Output and review
+
+| ID | Requirement | Priority |
+|---|---|---|
+| OUT-1 | MP3 and chapterized M4B output; WAV stems on request (dialogue, music, SFX) for anyone who wants to remix. | P0 (MP3) / P1 (M4B, stems) |
+| OUT-2 | Automated checks report: faithfulness or verbatim alignment, voice consistency, loudness, clipping, silence gaps. | P0 |
+| OUT-3 | A short demo reel built from public-domain sources, linked from the README. | P0 |
+
+## 6. Non-functional requirements
+
+- **Code quality:** Python 3.12+, type hints throughout, `ruff` and `mypy` clean, `pytest` with provider fakes so tests run offline and free. CI on every PR.
+- **Readability:** small modules, one responsibility each; the script and cue-sheet schemas are the documented contracts between modules.
+- **Portability:** macOS and Linux; `ffmpeg` is the only system dependency for audio.
+- **Security:** BYO keys handled as in PRV-4; no telemetry.
+- **Licensing:** permissive license for the code (MIT or Apache-2.0, to decide). Generated or library audio keeps its own terms; the tool records them (SND-6).
+- **Rights:** the README states users are responsible for having the rights to their source text; demos use public-domain works only.
+
+## 7. Non-goals
+
+- Whole-book casted audiobooks that compete with ElevenLabs multicast on voice quality.
+- Hosted service, user accounts, payments, pricing (the September pass-through plan is retired and archived).
+- Voice cloning of real people.
+- Real-time or streaming generation.
+- A GUI before the CLI pipeline is solid (a small preview web page is a P2 idea).
+
+## 8. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Nonfiction podcasts are already a commodity (NotebookLM, GenFM) | Lead with faithfulness and structure plus sound design, which they don't do; say so plainly in the README. |
+| Sound design sounds cheesy | Restraint dial, conservative defaults, listening tests (M1) before adding more cue types. |
+| Generated music licensing and quality vary by provider | Library default; generated music is opt-in; license metadata on every asset. |
+| SFX timing drifts from speech | Use TTS word or line timestamps where the provider gives them; fall back to line-level anchors. |
+| Provider APIs change or get pricey | Thin adapters, capability declarations, provider fakes in tests. |
+| Scope creep | Priorities above; P2 items stay parked until both differentiators are demoed. |
+
+## Open questions
+
+Decisions for Charlie are marked ⭐. The rest can follow the recommendation unless you say otherwise.
+
+1. ⭐ **Nonfiction lead format.** Host + Expert faithful narration first (recommended, it's the clearest gap), or two-host podcast conversation first (more familiar, more crowded)?
+2. ⭐ **Generated music now or later.** Ship generated music adapters in the first demo, or start with a curated library and add generation after? Recommended: library first, one generated SFX provider early since SFX generation is cheap and impressive.
+3. ⭐ **Orchestration.** Plain typed pipeline (recommended for readability) or keep LangGraph from the September plan?
+4. Code license: MIT or Apache-2.0? Recommended: Apache-2.0 (patent grant, common for AI tooling).
+5. Public now or at the first demo? Recommended: flip the repo public once the README, license and first demo are in.
+6. Which public-domain nonfiction text for testing? Candidates: a chapter of Darwin's *On the Origin of Species*, Faraday's *The Chemical History of a Candle*, or an OpenStax textbook chapter (CC BY, so attribution is needed).
+7. Default script LLM for the paid stack: Anthropic, OpenAI or both from day one?
+8. Do we keep Kokoro as the default local voice, or compare it to newer open models before committing?
