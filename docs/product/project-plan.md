@@ -1,4 +1,4 @@
-# cinemaudio-agent: Project Plan
+# cinemaudio: Project Plan
 
 **Status:** Draft v0.2, December 2026 · **Owner:** Charlie Reiney
 **Timeline:** none on purpose. Phases are ordered by priority. Each one has an exit check, and we move on when it passes, not on a date.
@@ -6,7 +6,7 @@
 ## Guiding rules
 
 1. **Differentiators early.** Get to a short, scored, multi-voice demo fast. Breadth (more formats, inputs, providers) comes after.
-2. **The boring path stays boring.** Ingest, script, render and mix should be plain, tested code. Agents only make judgment calls.
+2. **The boring path stays boring.** Ingest, script, render and mix should be plain, tested code. LLM steps only make judgment calls.
 3. **Free stack first, paid adapters second.** Every phase must run with no API keys; paid providers are added behind the same interfaces.
 4. **Build in public.** Each phase ends with something you can hear and a short note in the README or a changelog.
 
@@ -14,7 +14,7 @@
 
 ### Phase 0: Foundations
 Rename, docs, repo hygiene.
-- Rename to cinemaudio-agent, retire the commercial plan (this PR).
+- Rename to cinemaudio, retire the commercial plan (this PR).
 - Python project skeleton: package layout, `pyproject.toml`, ruff, mypy, pytest, CI workflow, `.gitignore` with `.env`.
 - LangGraph skeleton: typed project state and an empty graph with one node per stage (PIPE-7).
 - Script and cue-sheet schemas drafted (PIPE-2, SND-2).
@@ -33,7 +33,7 @@ The smallest thing that proves the pipeline.
 
 ### Phase 2: Sound director (Differentiator A)
 The signature feature.
-- Sound director agent and cue sheet (SND-1, SND-2).
+- Sound director LLM step and cue sheet (SND-1, SND-2).
 - Curated starter library of royalty-free music beds, stingers, ambiences and SFX with license metadata (SND-6).
 - Mixer: ducking, crossfades, SFX timing, loudness and peak checks (SND-4).
 - One generated-SFX adapter (for example ElevenLabs sound effects) behind the SFX interface.
@@ -76,7 +76,7 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 |---|---|
 | 0 | Python packaging, CI, typed schemas, LangGraph state design |
 | 1 | LangGraph nodes and checkpointing, caching, TTS integration, ffmpeg basics, secrets handling |
-| 2 | Agent prompt design, audio mixing and mastering, asset licensing |
+| 2 | LLM prompt design, audio mixing and mastering, asset licensing |
 | 3 | Faithfulness evaluation, structured generation, content QA |
 | 4 | Adapter patterns, secrets handling, cost modeling |
 | 5 | Open-source maintenance, docs, demos |
@@ -86,7 +86,7 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Date | Decision | By |
 |---|---|---|
 | Sept 2026 | Test corpus: *A Scandal in Bohemia* first, then *The Great Gatsby* | Charlie |
-| Dec 2026 | Rename to cinemaudio-agent; open-source portfolio project, BYO keys, no hosted product or pricing | Charlie |
+| Dec 2026 | Rename to cinemaudio; open-source portfolio project, BYO keys, no hosted product or pricing | Charlie |
 | Dec 2026 | Priorities: (1) music and sound effects, (2) nonfiction multi-voice narration | Charlie |
 | Dec 2026 | No fixed timeline; phases ordered by priority | Charlie |
 | Dec 11 2026 | Nonfiction: Host + Expert full-chapter narration first | Charlie |

@@ -1,4 +1,4 @@
-# cinemaudio-agent: Product Requirements
+# cinemaudio: Product Requirements
 
 **Status:** Draft v0.2, December 2026 · **Owner:** Charlie Reiney
 **Companion docs:** [one-pager.md](one-pager.md) (why and what), [project-plan.md](project-plan.md) (phases).
@@ -22,7 +22,7 @@ People who want to *listen* to a book or a textbook get either a flat single-voi
 
 | User | Job to be done |
 |---|---|
-| Developer or reviewer browsing GitHub | "Show me this person can design and ship an agentic system that produces something impressive." |
+| Developer or reviewer browsing GitHub | "Show me this person can design and ship an LLM pipeline that produces something impressive." |
 | Hobbyist adapter | "Turn this public-domain story into something that sounds like a radio drama." |
 | Learner | "Let me listen to this textbook chapter in a way that keeps my attention and doesn't skip the content." |
 
@@ -57,7 +57,7 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 
 | ID | Requirement | Priority |
 |---|---|---|
-| SND-1 | A **sound director** agent reads the script and places cues on it: music beds per scene, transition stingers, ambience (rain, crowd, room tone) and spot SFX (door, footsteps, gunshot) tied to specific lines. | P0 |
+| SND-1 | A **sound director** LLM step reads the script and places cues on it: music beds per scene, transition stingers, ambience (rain, crowd, room tone) and spot SFX (door, footsteps, gunshot) tied to specific lines. | P0 |
 | SND-2 | Cue sheet format: each cue has type, anchor (line id and offset), duration or "until scene end", intensity, mood tags and a prompt or library query. It lives next to the script and is human-editable. | P0 |
 | SND-3 | **Musical consistency:** recurring themes (a motif per character, place or idea) are declared once and reused, the way a film score reuses leitmotifs. | P1 |
 | SND-4 | **Mixing rules in code:** dialogue always wins. Music ducks under speech (target about -18 to -20 dB below dialogue), crossfades at scene breaks, SFX timed to the word, final loudness -16 LUFS integrated, true peak below -1 dBTP. | P0 |
@@ -95,7 +95,7 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | PRV-4 | **Key entry, low barrier first.** Users can paste a key: `cinemaudio keys set elevenlabs` prompts with hidden input now, and any later setup screen does the same. Pasted keys are saved in the operating system's keychain (Python `keyring`: macOS Keychain, Windows Credential Manager, Linux Secret Service). Where no keychain exists, fall back to a user config file outside the repo (for example `~/.config/cinemaudio/credentials.toml`) created with owner-only permissions (600), with a warning. | P0 |
 | PRV-8 | **Lookup order:** environment variable (for example `ELEVENLABS_API_KEY`, also loaded from a local `.env`), then keychain, then the fallback file. Env vars win so CI and power users keep full control. `cinemaudio keys list` shows which providers have a key and where it came from, never the key itself; `keys remove` deletes one. | P0 |
 | PRV-9 | **Key hygiene:** keys are never written to project files, logs, caches, checkpoints, cost reports or error messages; provider errors are scrubbed before display. `.env` and the credentials file are in `.gitignore`. A test checks that a fake key never appears in any output file. | P0 |
-| PRV-5 | Each adapter declares its capabilities (voices, languages, max duration, emotion control, cost per unit) so agents and the cost estimator can plan around them. | P1 |
+| PRV-5 | Each adapter declares its capabilities (voices, languages, max duration, emotion control, cost per unit) so the LLM steps and the cost estimator can plan around them. | P1 |
 | PRV-6 | Cost estimate before any paid render, actual cost after; optional hard budget cap per run. | P1 |
 | PRV-7 | Mixed stacks are allowed (for example local voices with generated music). | P0 |
 
