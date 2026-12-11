@@ -5,7 +5,7 @@
 
 ## Description
 
-cinemaudio is an open-source LangGraph pipeline, with LLM steps for the creative calls, that turns written text into **cinematic audio**: a scored, sound-designed production rather than a flat read. It works on two kinds of source material:
+cinemaudio is an open-source agentic pipeline, built on LangGraph, that turns written text into **cinematic audio**: a scored, sound-designed production rather than a flat read. It works on two kinds of source material:
 
 1. **Fiction:** a narrated, multi-voice adaptation with an original-feeling musical score and sound effects.
 2. **Nonfiction and textbooks:** a faithful, multi-person narration (for example a host and an expert, or a podcast-style conversation) that keeps every key idea from the source, with music and sound design used to pace and signpost the material.
@@ -24,7 +24,7 @@ Text-to-audio is crowded. ElevenLabs' multicast audiobook mode already produces 
 
 Charlie found that ElevenLabs multicast covers most of the original goal, so this is no longer a startup bet. It is a **portfolio and skill-building project** with a clear point of view:
 
-- It shows end-to-end LLM pipeline design: LLM steps for judgment, deterministic code for plumbing, a typed script as the contract between them.
+- It shows end-to-end agentic system design: tool-using agents for judgment, deterministic code for plumbing, a typed script as the contract between them.
 - It shows audio engineering (mixing, ducking, loudness, timing) that most AI demos skip.
 - It is useful to other people as an open-source tool, which makes the portfolio story stronger.
 
@@ -52,7 +52,7 @@ A staged pipeline where **the script is the contract**:
 1. **Ingest:** PDF, EPUB, DOCX, TXT into clean structured text.
 2. **Adapt:** an LLM writes a production script. Fiction: narration and attributed dialogue with scene and mood tags. Nonfiction: a multi-voice script in a chosen format (host + expert, lecture + student questions, two-host conversation), with a faithfulness rule.
 3. **Cast:** pick voices from the configured voice provider and save a fixed character-to-voice map.
-4. **Score and design sound:** a "sound director" LLM step places music cues, stingers, ambience beds and sound effects on the script's timeline.
+4. **Score and design sound:** a "sound director" agent searches the music and SFX library, auditions options and places cues, stingers, ambience beds and sound effects on the script's timeline through tool calls.
 5. **Render:** voice, music and SFX providers generate the assets (cached, so reruns are cheap).
 6. **Mix and master:** ducking, crossfades, loudness to -16 LUFS, chapters, MP3 or M4B out.
 7. **Review:** automated checks (faithfulness, voice consistency, loudness) plus listen-and-approve points.

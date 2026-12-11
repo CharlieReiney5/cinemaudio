@@ -1,7 +1,7 @@
 # cinemaudio
 
-Turn text into **cinematic audio**: an open-source LangGraph pipeline, with LLM steps for the creative
-calls, that adapts books and nonfiction into multi-voice productions with a musical score and sound effects.
+Turn text into **cinematic audio**: an open-source agentic pipeline, built on LangGraph, that adapts books and
+nonfiction into multi-voice productions with a musical score and sound effects.
 
 - **Fiction:** narration and casted dialogue, scored and sound-designed scene by scene.
 - **Nonfiction and textbooks:** a faithful multi-voice narration (for example host + expert)

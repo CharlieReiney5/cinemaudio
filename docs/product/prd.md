@@ -22,7 +22,7 @@ People who want to *listen* to a book or a textbook get either a flat single-voi
 
 | User | Job to be done |
 |---|---|
-| Developer or reviewer browsing GitHub | "Show me this person can design and ship an LLM pipeline that produces something impressive." |
+| Developer or reviewer browsing GitHub | "Show me this person can design and ship an agentic system that produces something impressive." |
 | Hobbyist adapter | "Turn this public-domain story into something that sounds like a radio drama." |
 | Learner | "Let me listen to this textbook chapter in a way that keeps my attention and doesn't skip the content." |
 
@@ -53,11 +53,31 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | PIPE-7 | **Orchestration in LangGraph.** Each stage (ingest, adapt, cast, score, render, mix, review) is a graph node that reads and writes a typed project state. Use LangGraph's checkpointer to resume failed runs and its interrupts for the human checkpoints in PIPE-6. Fiction and nonfiction are two branches of the same graph, chosen by the project's mode. | P0 |
 | PIPE-8 | Node logic stays in plain, unit-tested functions; the graph only wires them together, so stages can be tested without running the whole graph. | P0 |
 
-### 5.2 Differentiator A: music and sound effects (highest priority)
+### 5.2 Agents
+
+cinemaudio is an agentic pipeline: the graph is fixed, but each decision-making stage is an **agent**. It receives the state for its scope, reasons about what to do, chooses among a small set of tools, and returns a structured decision. Tools are narrow on purpose, which keeps agents predictable, testable and cheap.
+
+| Agent | Scope | Tools it chooses between | Structured decision it returns |
+|---|---|---|---|
+| **Scriptwriter** (fiction) | One chapter | `lookup_character(name)`, `add_character(profile)`, `flag_attribution(line_id, candidates, confidence)`, `mark_scene_break(line_id, mood)` | Script lines with speaker, confidence and mood tags; character bible updates |
+| **Adapter** (nonfiction) | One chapter | `get_section(id)`, `list_key_terms(section)`, `describe_figure(ref)`, `check_coverage(script)` | Host + Expert script lines with source references for every line |
+| **Casting director** | Whole project | `list_voices(filters)`, `preview_voice(voice_id, line)`, `assign_voice(character, voice_id, reason)` | Character-to-voice map with a reason per pick |
+| **Sound director** | One scene | `search_library(mood, type, duration)`, `generate_sfx(prompt, seconds)`, `get_scene_timing(scene_id)`, `place_cue(cue)`, `declare_motif(name, track)` | Cue sheet for the scene: each cue with type, anchor, intensity, source and license |
+| **Editor (QA)** | One chapter | `align_to_source(script)`, `check_voice_consistency()`, `measure_loudness(file)`, `request_regeneration(target, reason)` | Pass or fail per check, with line references and any regeneration requests |
 
 | ID | Requirement | Priority |
 |---|---|---|
-| SND-1 | A **sound director** LLM step reads the script and places cues on it: music beds per scene, transition stingers, ambience (rain, crowd, room tone) and spot SFX (door, footsteps, gunshot) tied to specific lines. | P0 |
+| AGT-1 | Each agent is a LangGraph node running a **bounded tool-calling loop** (a step limit per run) and must end by returning its decision object. | P0 |
+| AGT-2 | Decisions are typed (Pydantic models) and validated; an invalid decision is sent back to the agent once with the validation error, then fails the node clearly. | P0 |
+| AGT-3 | Tools are plain, deterministic Python functions with typed inputs and outputs. Agents change state **only** through tools or their returned decision, never by writing files directly. | P0 |
+| AGT-4 | Each agent writes a **decision trace** (tool calls, arguments, results and a short reason) to the project folder, so a human can see why a cue or voice was picked. | P1 |
+| AGT-5 | Agents run against a fake LLM in tests that replays scripted tool calls, so the loop, tools and validation are tested offline. | P0 |
+
+### 5.3 Differentiator A: music and sound effects (highest priority)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| SND-1 | A **sound director** agent (see 5.2) reads the script and places cues on it: music beds per scene, transition stingers, ambience (rain, crowd, room tone) and spot SFX (door, footsteps, gunshot) tied to specific lines. | P0 |
 | SND-2 | Cue sheet format: each cue has type, anchor (line id and offset), duration or "until scene end", intensity, mood tags and a prompt or library query. It lives next to the script and is human-editable. | P0 |
 | SND-3 | **Musical consistency:** recurring themes (a motif per character, place or idea) are declared once and reused, the way a film score reuses leitmotifs. | P1 |
 | SND-4 | **Mixing rules in code:** dialogue always wins. Music ducks under speech (target about -18 to -20 dB below dialogue), crossfades at scene breaks, SFX timed to the word, final loudness -16 LUFS integrated, true peak below -1 dBTP. | P0 |
@@ -65,7 +85,7 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | SND-6 | Every asset keeps its source and license metadata; `cinemaudio credits` prints an attribution file. | P0 |
 | SND-7 | Nonfiction sound design: intro and outro music, section bumpers, gentle beds under recaps, no busy SFX under dense explanation. | P1 |
 
-### 5.3 Differentiator B: nonfiction to multi-voice narration
+### 5.4 Differentiator B: nonfiction to multi-voice narration
 
 | ID | Requirement | Priority |
 |---|---|---|
@@ -76,7 +96,7 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | NF-5 | Learning aids, optional: chapter recap, three recall questions at the end, a "key terms" segment. | P2 |
 | NF-6 | Length control: "faithful" (about source length) vs. "condensed" (marked clearly as a summary). | P2 |
 
-### 5.4 Fiction adaptation
+### 5.5 Fiction adaptation
 
 | ID | Requirement | Priority |
 |---|---|---|
@@ -85,7 +105,7 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | FIC-3 | Low-confidence attributions are flagged for review rather than guessed silently. | P1 |
 | FIC-4 | Fixed character-to-voice map per project; the same voice everywhere. | P0 |
 
-### 5.5 Providers and bring-your-own-key
+### 5.6 Providers and bring-your-own-key
 
 | ID | Requirement | Priority |
 |---|---|---|
@@ -95,7 +115,7 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | PRV-4 | **Key entry, low barrier first.** Users can paste a key: `cinemaudio keys set elevenlabs` prompts with hidden input now, and any later setup screen does the same. Pasted keys are saved in the operating system's keychain (Python `keyring`: macOS Keychain, Windows Credential Manager, Linux Secret Service). Where no keychain exists, fall back to a user config file outside the repo (for example `~/.config/cinemaudio/credentials.toml`) created with owner-only permissions (600), with a warning. | P0 |
 | PRV-8 | **Lookup order:** environment variable (for example `ELEVENLABS_API_KEY`, also loaded from a local `.env`), then keychain, then the fallback file. Env vars win so CI and power users keep full control. `cinemaudio keys list` shows which providers have a key and where it came from, never the key itself; `keys remove` deletes one. | P0 |
 | PRV-9 | **Key hygiene:** keys are never written to project files, logs, caches, checkpoints, cost reports or error messages; provider errors are scrubbed before display. `.env` and the credentials file are in `.gitignore`. A test checks that a fake key never appears in any output file. | P0 |
-| PRV-5 | Each adapter declares its capabilities (voices, languages, max duration, emotion control, cost per unit) so the LLM steps and the cost estimator can plan around them. | P1 |
+| PRV-5 | Each adapter declares its capabilities (voices, languages, max duration, emotion control, cost per unit) so the agents and the cost estimator can plan around them. | P1 |
 | PRV-6 | Cost estimate before any paid render, actual cost after; optional hard budget cap per run. | P1 |
 | PRV-7 | Mixed stacks are allowed (for example local voices with generated music). | P0 |
 
@@ -117,7 +137,7 @@ sfx    = "elevenlabs"     # reads ELEVENLABS_API_KEY
 max_usd = 5.00
 ```
 
-### 5.6 Output and review
+### 5.7 Output and review
 
 | ID | Requirement | Priority |
 |---|---|---|

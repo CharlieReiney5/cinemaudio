@@ -6,7 +6,7 @@
 ## Guiding rules
 
 1. **Differentiators early.** Get to a short, scored, multi-voice demo fast. Breadth (more formats, inputs, providers) comes after.
-2. **The boring path stays boring.** Ingest, script, render and mix should be plain, tested code. LLM steps only make judgment calls.
+2. **The boring path stays boring.** Ingest, script, render and mix should be plain, tested code. Agents only make judgment calls, through tools.
 3. **Free stack first, paid adapters second.** Every phase must run with no API keys; paid providers are added behind the same interfaces.
 4. **Build in public.** Each phase ends with something you can hear and a short note in the README or a changelog.
 
@@ -17,6 +17,7 @@ Rename, docs, repo hygiene.
 - Rename to cinemaudio, retire the commercial plan (this PR).
 - Python project skeleton: package layout, `pyproject.toml`, ruff, mypy, pytest, CI workflow, `.gitignore` with `.env`.
 - LangGraph skeleton: typed project state and an empty graph with one node per stage (PIPE-7).
+- Shared agent loop: bounded tool calling, typed decisions, decision trace, fake-LLM test harness (AGT-1 to AGT-5).
 - Script and cue-sheet schemas drafted (PIPE-2, SND-2).
 - License and CONTRIBUTING picked.
 
@@ -33,7 +34,7 @@ The smallest thing that proves the pipeline.
 
 ### Phase 2: Sound director (Differentiator A)
 The signature feature.
-- Sound director LLM step and cue sheet (SND-1, SND-2).
+- Sound director agent, its tools and the cue sheet (SND-1, SND-2).
 - Curated starter library of royalty-free music beds, stingers, ambiences and SFX with license metadata (SND-6).
 - Mixer: ducking, crossfades, SFX timing, loudness and peak checks (SND-4).
 - One generated-SFX adapter (for example ElevenLabs sound effects) behind the SFX interface.
@@ -92,6 +93,7 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Dec 11 2026 | Nonfiction: Host + Expert full-chapter narration first | Charlie |
 | Dec 11 2026 | Music: royalty-free library first, one generated SFX provider early | Charlie |
 | Dec 11 2026 | Orchestration: keep LangGraph | Charlie |
+| Dec 11 2026 | Name: cinemaudio (no "-agent"); described as an agentic pipeline whose decision stages are tool-using agents | Charlie |
 | Dec 11 2026 | Keys can be pasted in and saved to the OS keychain; env vars still work and win | Proposed, waiting on Charlie |
 
 Open questions live in [prd.md](prd.md#open-questions).
