@@ -60,8 +60,9 @@ A staged pipeline where **the script is the contract**:
 ## How (approach)
 
 - Python, CLI first, configuration in one file per project, provider adapters behind small interfaces.
+- **LangGraph** orchestrates the stages as graph nodes, which gives checkpointing, resume after failure and human approval pauses for free.
 - Free local default stack (Kokoro voices, a curated royalty-free music and SFX library) so the project runs with no keys.
-- BYO keys from environment variables or a local `.env` that is never committed.
+- BYO keys: paste a key once (CLI prompt now, setup screen later) and it is saved in the operating system's keychain; environment variables also work and win if both are set. Keys never land in the repo, logs or output.
 - Build the two differentiators early and show them in a short demo before broadening.
 
 ## Non-goals
@@ -72,10 +73,12 @@ A staged pipeline where **the script is the contract**:
 - Real-time or streaming generation.
 - Distributing copyrighted books. Demos use public-domain texts only.
 
-## Open questions
+## Decisions (December 11, 2026)
 
-See [prd.md, Open questions](prd.md#open-questions) for the full list. The three that most shape the build:
+1. **Nonfiction lead format:** Host + Expert narration that covers the whole chapter comes first. NotebookLM and GenFM already make summary podcasts; a two-host conversation can come later as a second format.
+2. **Music:** a curated royalty-free library is the default, with one generated sound-effects provider added early. Generated music comes later behind the same interface.
+3. **Orchestration:** LangGraph, as decided in September. It fits the agent-pipeline story and Charlie's resume goals.
 
-1. **Nonfiction angle:** NotebookLM and GenFM already make document podcasts. Do we lead with *faithful structured narration* (host + expert that covers the whole chapter) or with a *podcast conversation* that is grounded in the source? Recommendation: faithful narration first, conversation as a second format.
-2. **Generative music vs. curated library:** do we make AI-generated music a first-class provider now (ElevenLabs Music, Stable Audio and others), or start with a curated royalty-free library and add generation later? Recommendation: build both behind the same interface, ship the library as the default.
-3. **Orchestration:** keep LangGraph (decided in September for the commercial plan), or use a small hand-written pipeline that is easier to read in a portfolio? Recommendation: a plain typed pipeline with cached stages; add LangGraph only if we need its features.
+Proposed, waiting on Charlie's OK: **API keys** can be pasted in and saved to the operating system's keychain, not only set as environment variables (see PRD, PRV-4).
+
+Remaining open questions are in [prd.md, Open questions](prd.md#open-questions).

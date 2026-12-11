@@ -16,6 +16,7 @@
 Rename, docs, repo hygiene.
 - Rename to cinemaudio-agent, retire the commercial plan (this PR).
 - Python project skeleton: package layout, `pyproject.toml`, ruff, mypy, pytest, CI workflow, `.gitignore` with `.env`.
+- LangGraph skeleton: typed project state and an empty graph with one node per stage (PIPE-7).
 - Script and cue-sheet schemas drafted (PIPE-2, SND-2).
 - License and CONTRIBUTING picked.
 
@@ -25,7 +26,8 @@ Rename, docs, repo hygiene.
 The smallest thing that proves the pipeline.
 - TXT ingest, fiction adapter on one scene of *A Scandal in Bohemia*, fixed cast with Kokoro, mix to MP3.
 - Provider interfaces (PRV-1) with Kokoro and a fake adapter for tests.
-- Caching by content hash (PIPE-3).
+- Caching by content hash (PIPE-3) and LangGraph checkpointing so a failed run resumes.
+- `cinemaudio keys set/list/remove` with keychain storage (PRV-4, PRV-8, PRV-9), so paid adapters later need no new key plumbing.
 
 **Exit check:** `cinemaudio run` turns one scene into a two-to-three-voice MP3 at -16 LUFS, offline, in a single command.
 
@@ -48,7 +50,7 @@ The signature feature.
 
 ### Phase 4: Bring your own keys
 - Paid adapters: one script LLM, one voice provider, one music or SFX generator (PRV-3).
-- Key handling (PRV-4), capability declarations (PRV-5), cost estimate and budget cap (PRV-6).
+- Capability declarations (PRV-5), cost estimate and budget cap (PRV-6). Key entry already exists from Phase 1.
 
 **Exit check:** the Phase 2 scene and Phase 3 chapter render on both the free stack and a paid stack by changing config only (M3); costs print before and after (M5).
 
@@ -72,8 +74,8 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 
 | Phase | Skills |
 |---|---|
-| 0 | Python packaging, CI, typed schemas |
-| 1 | Pipeline design, caching, TTS integration, ffmpeg basics |
+| 0 | Python packaging, CI, typed schemas, LangGraph state design |
+| 1 | LangGraph nodes and checkpointing, caching, TTS integration, ffmpeg basics, secrets handling |
 | 2 | Agent prompt design, audio mixing and mastering, asset licensing |
 | 3 | Faithfulness evaluation, structured generation, content QA |
 | 4 | Adapter patterns, secrets handling, cost modeling |
@@ -87,5 +89,9 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Dec 2026 | Rename to cinemaudio-agent; open-source portfolio project, BYO keys, no hosted product or pricing | Charlie |
 | Dec 2026 | Priorities: (1) music and sound effects, (2) nonfiction multi-voice narration | Charlie |
 | Dec 2026 | No fixed timeline; phases ordered by priority | Charlie |
+| Dec 11 2026 | Nonfiction: Host + Expert full-chapter narration first | Charlie |
+| Dec 11 2026 | Music: royalty-free library first, one generated SFX provider early | Charlie |
+| Dec 11 2026 | Orchestration: keep LangGraph | Charlie |
+| Dec 11 2026 | Keys can be pasted in and saved to the OS keychain; env vars still work and win | Proposed, waiting on Charlie |
 
 Open questions live in [prd.md](prd.md#open-questions).

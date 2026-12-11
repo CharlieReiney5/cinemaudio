@@ -50,6 +50,8 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | PIPE-4 | Any single line, cue or scene can be regenerated without re-rendering the rest. | P1 |
 | PIPE-5 | CLI: `cinemaudio init`, `adapt`, `cast`, `score`, `render`, `mix`, `review`, and `run` for all of them. | P0 |
 | PIPE-6 | Human checkpoints: after script, after casting, after scoring, with short preview renders. | P1 |
+| PIPE-7 | **Orchestration in LangGraph.** Each stage (ingest, adapt, cast, score, render, mix, review) is a graph node that reads and writes a typed project state. Use LangGraph's checkpointer to resume failed runs and its interrupts for the human checkpoints in PIPE-6. Fiction and nonfiction are two branches of the same graph, chosen by the project's mode. | P0 |
+| PIPE-8 | Node logic stays in plain, unit-tested functions; the graph only wires them together, so stages can be tested without running the whole graph. | P0 |
 
 ### 5.2 Differentiator A: music and sound effects (highest priority)
 
@@ -90,7 +92,9 @@ Priorities: **P0** = needed for the first public demo, **P1** = needed for a sol
 | PRV-1 | Four provider types, each behind a small interface: **ScriptLLM**, **Voice (TTS)**, **Music**, **SFX**. Adapters live in their own modules and register by name. | P0 |
 | PRV-2 | Free local default stack: a local or free LLM option, Kokoro for voices, and a curated royalty-free music and SFX library. Runs with no keys. | P0 |
 | PRV-3 | First paid adapters (candidates, confirm during build): Anthropic or OpenAI for scripts; ElevenLabs or OpenAI for voices; ElevenLabs (sound effects and music), Stable Audio or similar for generated SFX and music. | P1 |
-| PRV-4 | Keys come from environment variables or a local `.env` file. Keys are never written to project files, logs, caches or error messages. `.env` is in `.gitignore`. | P0 |
+| PRV-4 | **Key entry, low barrier first.** Users can paste a key: `cinemaudio keys set elevenlabs` prompts with hidden input now, and any later setup screen does the same. Pasted keys are saved in the operating system's keychain (Python `keyring`: macOS Keychain, Windows Credential Manager, Linux Secret Service). Where no keychain exists, fall back to a user config file outside the repo (for example `~/.config/cinemaudio/credentials.toml`) created with owner-only permissions (600), with a warning. | P0 |
+| PRV-8 | **Lookup order:** environment variable (for example `ELEVENLABS_API_KEY`, also loaded from a local `.env`), then keychain, then the fallback file. Env vars win so CI and power users keep full control. `cinemaudio keys list` shows which providers have a key and where it came from, never the key itself; `keys remove` deletes one. | P0 |
+| PRV-9 | **Key hygiene:** keys are never written to project files, logs, caches, checkpoints, cost reports or error messages; provider errors are scrubbed before display. `.env` and the credentials file are in `.gitignore`. A test checks that a fake key never appears in any output file. | P0 |
 | PRV-5 | Each adapter declares its capabilities (voices, languages, max duration, emotion control, cost per unit) so agents and the cost estimator can plan around them. | P1 |
 | PRV-6 | Cost estimate before any paid render, actual cost after; optional hard budget cap per run. | P1 |
 | PRV-7 | Mixed stacks are allowed (for example local voices with generated music). | P0 |
@@ -123,10 +127,10 @@ max_usd = 5.00
 
 ## 6. Non-functional requirements
 
-- **Code quality:** Python 3.12+, type hints throughout, `ruff` and `mypy` clean, `pytest` with provider fakes so tests run offline and free. CI on every PR.
+- **Code quality:** Python 3.12+, LangGraph for orchestration, type hints throughout, `ruff` and `mypy` clean, `pytest` with provider fakes so tests run offline and free. CI on every PR.
 - **Readability:** small modules, one responsibility each; the script and cue-sheet schemas are the documented contracts between modules.
 - **Portability:** macOS and Linux; `ffmpeg` is the only system dependency for audio.
-- **Security:** BYO keys handled as in PRV-4; no telemetry.
+- **Security:** BYO keys handled as in PRV-4, PRV-8 and PRV-9; no telemetry. This design is for a tool people run on their own computer. A hosted version would need a different approach (server-side encrypted storage per user, or keys that never leave the browser) and is out of scope.
 - **Licensing:** permissive license for the code (MIT or Apache-2.0, to decide). Generated or library audio keeps its own terms; the tool records them (SND-6).
 - **Rights:** the README states users are responsible for having the rights to their source text; demos use public-domain works only.
 
@@ -149,15 +153,23 @@ max_usd = 5.00
 | Provider APIs change or get pricey | Thin adapters, capability declarations, provider fakes in tests. |
 | Scope creep | Priorities above; P2 items stay parked until both differentiators are demoed. |
 
+## Decisions
+
+Made by Charlie on December 11, 2026:
+
+1. **Nonfiction lead format:** Host + Expert narration covering the whole chapter first; two-host conversation later.
+2. **Music:** curated royalty-free library first, plus one generated sound-effects provider early; generated music later.
+3. **Orchestration:** LangGraph (PIPE-7), for its checkpointing and human-in-the-loop support and for resume value.
+
+Proposed, waiting on Charlie's OK: **API keys** can be pasted in and stored in the OS keychain; env vars still work and take precedence (PRV-4, PRV-8). Charlie asked whether to allow pasting keys; this is the recommended answer.
+
 ## Open questions
 
-Decisions for Charlie are marked ⭐. The rest can follow the recommendation unless you say otherwise.
+The rest can follow the recommendation unless Charlie says otherwise.
 
-1. ⭐ **Nonfiction lead format.** Host + Expert faithful narration first (recommended, it's the clearest gap), or two-host podcast conversation first (more familiar, more crowded)?
-2. ⭐ **Generated music now or later.** Ship generated music adapters in the first demo, or start with a curated library and add generation after? Recommended: library first, one generated SFX provider early since SFX generation is cheap and impressive.
-3. ⭐ **Orchestration.** Plain typed pipeline (recommended for readability) or keep LangGraph from the September plan?
-4. Code license: MIT or Apache-2.0? Recommended: Apache-2.0 (patent grant, common for AI tooling).
-5. Public now or at the first demo? Recommended: flip the repo public once the README, license and first demo are in.
-6. Which public-domain nonfiction text for testing? Candidates: a chapter of Darwin's *On the Origin of Species*, Faraday's *The Chemical History of a Candle*, or an OpenStax textbook chapter (CC BY, so attribution is needed).
-7. Default script LLM for the paid stack: Anthropic, OpenAI or both from day one?
-8. Do we keep Kokoro as the default local voice, or compare it to newer open models before committing?
+1. Code license: MIT or Apache-2.0? Recommended: Apache-2.0 (patent grant, common for AI tooling).
+2. Public now or at the first demo? Recommended: flip the repo public once the README, license and first demo are in.
+3. Which public-domain nonfiction text for testing? Candidates: a chapter of Darwin's *On the Origin of Species*, Faraday's *The Chemical History of a Candle*, or an OpenStax textbook chapter (CC BY, so attribution is needed).
+4. Default script LLM for the paid stack: Anthropic, OpenAI or both from day one?
+5. Do we keep Kokoro as the default local voice, or compare it to newer open models before committing?
+6. Which generated sound-effects provider goes first? Candidate: ElevenLabs sound effects (confirm current API and pricing during Phase 2).
