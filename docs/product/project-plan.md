@@ -1,0 +1,99 @@
+# cinemaudio: Project Plan
+
+**Status:** Draft v0.2, December 2026 · **Owner:** Charlie Reiney
+**Timeline:** none on purpose. Phases are ordered by priority. Each one has an exit check, and we move on when it passes, not on a date.
+
+## Guiding rules
+
+1. **Differentiators early.** Get to a short, scored, multi-voice demo fast. Breadth (more formats, inputs, providers) comes after.
+2. **The boring path stays boring.** Ingest, script, render and mix should be plain, tested code. Agents only make judgment calls, through tools.
+3. **Free stack first, paid adapters second.** Every phase must run with no API keys; paid providers are added behind the same interfaces.
+4. **Build in public.** Each phase ends with something you can hear and a short note in the README or a changelog.
+
+## Phases
+
+### Phase 0: Foundations
+Rename, docs, repo hygiene.
+- Rename to cinemaudio, retire the commercial plan (this PR).
+- Python project skeleton: package layout, `pyproject.toml`, ruff, mypy, pytest, CI workflow, `.gitignore` with `.env`.
+- LangGraph skeleton: typed project state and an empty graph with one node per stage (PIPE-7).
+- Shared agent loop: bounded tool calling, typed decisions, decision trace, fake-LLM test harness (AGT-1 to AGT-5).
+- Script and cue-sheet schemas drafted (PIPE-2, SND-2).
+- License and CONTRIBUTING picked.
+
+**Exit check:** CI is green on an empty-but-real package; schemas reviewed.
+
+### Phase 1: One scene, end to end (free stack)
+The smallest thing that proves the pipeline.
+- TXT ingest, fiction adapter on one scene of *A Scandal in Bohemia*, fixed cast with Kokoro, mix to MP3.
+- Provider interfaces (PRV-1) with Kokoro and a fake adapter for tests.
+- Caching by content hash (PIPE-3) and LangGraph checkpointing so a failed run resumes.
+- `cinemaudio keys set/list/remove` with keychain storage (PRV-4, PRV-8, PRV-9), so paid adapters later need no new key plumbing.
+
+**Exit check:** `cinemaudio run` turns one scene into a two-to-three-voice MP3 at -16 LUFS, offline, in a single command.
+
+### Phase 2: Sound director (Differentiator A)
+The signature feature.
+- Sound director agent, its tools and the cue sheet (SND-1, SND-2).
+- Curated starter library of royalty-free music beds, stingers, ambiences and SFX with license metadata (SND-6).
+- Mixer: ducking, crossfades, SFX timing, loudness and peak checks (SND-4).
+- One generated-SFX adapter (for example ElevenLabs sound effects) behind the SFX interface.
+
+**Exit check:** blind A/B on 3 scenes, plain vs. scored; most listeners prefer scored (M1). First demo clip in the README.
+
+### Phase 3: Nonfiction narration (Differentiator B)
+- Nonfiction adapter in the Host + Expert format (NF-1) with the faithfulness rule (NF-2).
+- Coverage check (NF-3).
+- Nonfiction sound design: intro, bumpers, recap beds (SND-7).
+- One public-domain nonfiction test chapter added to `test-corpus/`.
+
+**Exit check:** one full nonfiction chapter renders, the coverage check passes, and a spot-check finds no invented facts (M2). Second demo clip in the README.
+
+### Phase 4: Bring your own keys
+- Paid adapters: one script LLM, one voice provider, one music or SFX generator (PRV-3).
+- Capability declarations (PRV-5), cost estimate and budget cap (PRV-6). Key entry already exists from Phase 1.
+
+**Exit check:** the Phase 2 scene and Phase 3 chapter render on both the free stack and a paid stack by changing config only (M3); costs print before and after (M5).
+
+### Phase 5: Make it a real open-source project
+- README quick start, demo reel, architecture diagram, contributor guide.
+- EPUB input, chapterized M4B, stems (PIPE-1, OUT-1).
+- Review checkpoints with preview renders (PIPE-6), single-line regeneration (PIPE-4).
+- Flip the repo public.
+
+**Exit check:** a new user goes from clone to first audio quickly with the free stack (M4).
+
+### Phase 6: Depth (pick by interest)
+Parked until Phases 2 and 3 are demoed. Pick any, in any order:
+- Leitmotifs and recurring themes (SND-3), restraint dial (SND-5).
+- More nonfiction formats: Lecture + Student, two-host conversation (NF-1), learning aids (NF-5).
+- Tables, equations and figures read aloud well (NF-4).
+- PDF and DOCX ingest, more providers, a small preview web page.
+- A full-book run on *The Great Gatsby*.
+
+## Skills Charlie builds along the way
+
+| Phase | Skills |
+|---|---|
+| 0 | Python packaging, CI, typed schemas, LangGraph state design |
+| 1 | LangGraph nodes and checkpointing, caching, TTS integration, ffmpeg basics, secrets handling |
+| 2 | LLM prompt design, audio mixing and mastering, asset licensing |
+| 3 | Faithfulness evaluation, structured generation, content QA |
+| 4 | Adapter patterns, secrets handling, cost modeling |
+| 5 | Open-source maintenance, docs, demos |
+
+## Decisions log
+
+| Date | Decision | By |
+|---|---|---|
+| Sept 2026 | Test corpus: *A Scandal in Bohemia* first, then *The Great Gatsby* | Charlie |
+| Dec 2026 | Rename to cinemaudio; open-source portfolio project, BYO keys, no hosted product or pricing | Charlie |
+| Dec 2026 | Priorities: (1) music and sound effects, (2) nonfiction multi-voice narration | Charlie |
+| Dec 2026 | No fixed timeline; phases ordered by priority | Charlie |
+| Dec 11 2026 | Nonfiction: Host + Expert full-chapter narration first | Charlie |
+| Dec 11 2026 | Music: royalty-free library first, one generated SFX provider early | Charlie |
+| Dec 11 2026 | Orchestration: keep LangGraph | Charlie |
+| Dec 11 2026 | Name: cinemaudio (no "-agent"); described as an agentic pipeline whose decision stages are tool-using agents | Charlie |
+| Dec 11 2026 | Keys can be pasted in and saved to the OS keychain; env vars still work and win | Proposed, waiting on Charlie |
+
+Open questions live in [prd.md](prd.md#open-questions).
