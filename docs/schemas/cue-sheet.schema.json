@@ -1,0 +1,246 @@
+{
+  "$defs": {
+    "Anchor": {
+      "additionalProperties": false,
+      "description": "Where a cue starts: a line, plus an offset from the start of that line.\n\nA negative offset starts the cue before the line, for a lead-in.",
+      "properties": {
+        "line_id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Line Id",
+          "type": "string"
+        },
+        "offset_ms": {
+          "default": 0,
+          "title": "Offset Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "line_id"
+      ],
+      "title": "Anchor",
+      "type": "object"
+    },
+    "Asset": {
+      "additionalProperties": false,
+      "description": "The audio file chosen for a cue, with where it came from and its terms.",
+      "properties": {
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
+        },
+        "license": {
+          "description": "SPDX id or license name, e.g. CC0-1.0.",
+          "minLength": 1,
+          "title": "License",
+          "type": "string"
+        },
+        "path": {
+          "description": "Path relative to the project folder.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "source": {
+          "description": "Library name or provider that made it.",
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "path",
+        "source",
+        "license"
+      ],
+      "title": "Asset",
+      "type": "object"
+    },
+    "Cue": {
+      "additionalProperties": false,
+      "description": "One sound placed on the script.",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "asset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Asset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "const": "scene_end",
+              "type": "string"
+            }
+          ],
+          "description": "Length in milliseconds, or 'scene_end' to run until the scene ends.",
+          "title": "Duration Ms"
+        },
+        "id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "intensity": {
+          "description": "0 = barely there, 1 = full.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Intensity",
+          "type": "number"
+        },
+        "mood": {
+          "items": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Mood",
+          "type": "array"
+        },
+        "request": {
+          "discriminator": {
+            "mapping": {
+              "generate": "#/$defs/GenerateRequest",
+              "library": "#/$defs/LibraryRequest"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/LibraryRequest"
+            },
+            {
+              "$ref": "#/$defs/GenerateRequest"
+            }
+          ],
+          "title": "Request"
+        },
+        "type": {
+          "$ref": "#/$defs/CueType"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "anchor",
+        "duration_ms",
+        "intensity",
+        "request"
+      ],
+      "title": "Cue",
+      "type": "object"
+    },
+    "CueType": {
+      "description": "What kind of sound a cue is.",
+      "enum": [
+        "music_bed",
+        "stinger",
+        "ambience",
+        "sfx"
+      ],
+      "title": "CueType",
+      "type": "string"
+    },
+    "GenerateRequest": {
+      "additionalProperties": false,
+      "description": "Generate an asset with a music or SFX provider.",
+      "properties": {
+        "kind": {
+          "const": "generate",
+          "default": "generate",
+          "title": "Kind",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "title": "GenerateRequest",
+      "type": "object"
+    },
+    "LibraryRequest": {
+      "additionalProperties": false,
+      "description": "Find an asset in the royalty-free library.",
+      "properties": {
+        "kind": {
+          "const": "library",
+          "default": "library",
+          "title": "Kind",
+          "type": "string"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "LibraryRequest",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Every cue for one script.",
+  "properties": {
+    "cues": {
+      "items": {
+        "$ref": "#/$defs/Cue"
+      },
+      "title": "Cues",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "title": "CueSheet",
+  "type": "object"
+}

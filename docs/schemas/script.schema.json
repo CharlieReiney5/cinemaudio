@@ -1,0 +1,288 @@
+{
+  "$defs": {
+    "Chapter": {
+      "additionalProperties": false,
+      "description": "A chapter of the source, split into scenes.",
+      "properties": {
+        "id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "scenes": {
+          "items": {
+            "$ref": "#/$defs/Scene"
+          },
+          "minItems": 1,
+          "title": "Scenes",
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "id",
+        "scenes"
+      ],
+      "title": "Chapter",
+      "type": "object"
+    },
+    "Character": {
+      "additionalProperties": false,
+      "description": "A speaker: a fiction character, the narrator, or a nonfiction role like Host.",
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Character",
+      "type": "object"
+    },
+    "LineKind": {
+      "description": "How a line is delivered.",
+      "enum": [
+        "narration",
+        "dialogue"
+      ],
+      "title": "LineKind",
+      "type": "string"
+    },
+    "Mode": {
+      "description": "What kind of source the project adapts; picks the graph branch (PIPE-7).",
+      "enum": [
+        "fiction",
+        "nonfiction"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "Scene": {
+      "additionalProperties": false,
+      "description": "A run of lines with one setting and mood; the sound director's unit of work.",
+      "properties": {
+        "id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/ScriptLine"
+          },
+          "minItems": 1,
+          "title": "Lines",
+          "type": "array"
+        },
+        "mood": {
+          "items": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Mood",
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "id",
+        "lines"
+      ],
+      "title": "Scene",
+      "type": "object"
+    },
+    "ScriptLine": {
+      "additionalProperties": false,
+      "description": "One unit of speech: the smallest thing that can be voiced or regenerated.",
+      "properties": {
+        "attribution_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How sure the scriptwriter is about the speaker (FIC-3). None = certain.",
+          "title": "Attribution Confidence"
+        },
+        "id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/LineKind"
+        },
+        "mood": {
+          "items": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Mood",
+          "type": "array"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceSpan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "speaker": {
+          "description": "Id of a character in the script's character list.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Speaker",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "speaker",
+        "kind",
+        "text"
+      ],
+      "title": "ScriptLine",
+      "type": "object"
+    },
+    "SourceSpan": {
+      "additionalProperties": false,
+      "description": "Where a line came from in the ingested text, as character offsets.\n\nFiction uses it for the verbatim alignment check (FIC-2); nonfiction uses it to\nprove every line is grounded in the source (NF-2, NF-3).",
+      "properties": {
+        "chapter_id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Chapter Id",
+          "type": "string"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chapter_id",
+        "start",
+        "end"
+      ],
+      "title": "SourceSpan",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A whole adapted script, validated as one document.",
+  "properties": {
+    "chapters": {
+      "items": {
+        "$ref": "#/$defs/Chapter"
+      },
+      "minItems": 1,
+      "title": "Chapters",
+      "type": "array"
+    },
+    "characters": {
+      "items": {
+        "$ref": "#/$defs/Character"
+      },
+      "minItems": 1,
+      "title": "Characters",
+      "type": "array"
+    },
+    "mode": {
+      "$ref": "#/$defs/Mode"
+    },
+    "schema_version": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "mode",
+    "characters",
+    "chapters"
+  ],
+  "title": "Script",
+  "type": "object"
+}
