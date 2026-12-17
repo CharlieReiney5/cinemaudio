@@ -96,6 +96,13 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Dec 11 2026 | Name: cinemaudio (no "-agent"); described as an agentic pipeline whose decision stages are tool-using agents | Charlie |
 | Dec 17 2026 | Keys can be pasted in and saved to the OS keychain; env vars still work and win | Charlie |
 | Dec 17 2026 | License: Apache-2.0; sound cues live only in the cue sheet | Charlie |
-| Dec 17 2026 | Phase 1: rule-based speaker attribution by default, LLM scriptwriter agent opt-in; Kokoro as an optional extra | Proposed in the Phase 1 PR |
+| Dec 17 2026 | Phase 1: rule-based speaker attribution by default, LLM scriptwriter agent opt-in | Charlie (approved Dec 17) |
+| Dec 17 2026 | Phase 1: Kokoro is an optional extra (`uv sync --extra kokoro`), so CI and a first install stay light | Charlie (approved Dec 17) |
+| Dec 17 2026 | Phase 1: the narrator has a voice of their own, separate from Watson's dialogue voice | Charlie (approved Dec 17) |
+| Dec 17 2026 | Phase 2: the starter library is synthesized in code (numpy) and released CC0, so it ships with the repo and needs no downloads; real recordings can be added by manifest | Proposed in the Phase 2 PR |
+| Dec 17 2026 | Phase 2: the score stage runs after render, so cues are placed against real line timings | Proposed in the Phase 2 PR |
+| Dec 17 2026 | Phase 2: rule-based sound director by default, LLM sound director agent opt-in (same split as the scriptwriter) | Proposed in the Phase 2 PR |
+| Dec 17 2026 | Phase 2: one style dial (off, subtle, balanced, cinematic) sets how much sound there is; a hand-edited cue sheet always wins | Proposed in the Phase 2 PR |
+| Dec 17 2026 | Phase 2: ElevenLabs sound effects is the first generated-SFX adapter, opt-in and key-gated; nothing in CI calls it | Proposed in the Phase 2 PR |
 
 Open questions live in [prd.md](prd.md#open-questions).

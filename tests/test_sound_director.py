@@ -1,0 +1,317 @@
+"""Timing, style presets, the rules sound director and the sound director agent."""
+
+from collections import Counter
+
+import pytest
+
+from cinemaudio.agents import SUBMIT_DECISION, AgentStepLimitError
+from cinemaudio.config import CastSection
+from cinemaudio.fiction.adapt import build_script
+from cinemaudio.fiction.attribution import RulesAttributor
+from cinemaudio.fiction.segment import segment_chapter
+from cinemaudio.ingest import SourceChapter, build_chapter
+from cinemaudio.schemas import Anchor, Cue, CueType, GenerateRequest, LibraryRequest, Script
+from cinemaudio.sound.agent import SoundDirectorAgent, describe_scene
+from cinemaudio.sound.director import RulesDirector, mood_scores
+from cinemaudio.sound.library import Library
+from cinemaudio.sound.style import STYLES, StyleName
+from cinemaudio.sound.timeline import SCENE_END_RING_MS, Timeline
+from cinemaudio.testing import ScriptedChatModel, tool_call
+
+MS_PER_CHAR = 65
+GAP_MS = 400
+LEAD_IN_MS = 500
+
+
+def make_script(chapter: SourceChapter, cast: CastSection) -> Script:
+    segments = segment_chapter(chapter)
+    return build_script("T", chapter, segments, RulesAttributor().attribute(segments, cast), cast)
+
+
+def timeline_for(script: Script) -> Timeline:
+    lines = list(script.lines())
+    return Timeline.build(
+        script, [len(line.text) * MS_PER_CHAR for line in lines], [GAP_MS] * len(lines), LEAD_IN_MS
+    )
+
+
+@pytest.fixture
+def baker_street(scene: SourceChapter, cast: CastSection) -> Script:
+    return make_script(scene, cast)
+
+
+CALM = "We sat by the fire in the old armchair, glad and smiling, my friend in good cheer."
+DANGER = "Then a sudden shout from the street, a scream of fear, and panic and terror below."
+CALM_THEN_DANGER = [
+    *[CALM] * 8,
+    "There was a knock at the door, and then a second knock, louder than the first.",
+    *[DANGER] * 7,
+]
+
+
+@pytest.fixture
+def turning_scene(cast: CastSection) -> Script:
+    return make_script(build_chapter("ch01", CALM_THEN_DANGER), cast)
+
+
+# ------------------------------------------------------------------ timeline
+
+
+def test_timeline_lays_lines_end_to_end(baker_street: Script) -> None:
+    timeline = timeline_for(baker_street)
+    lines = list(baker_street.lines())
+    first, second = timeline.lines[lines[0].id], timeline.lines[lines[1].id]
+    assert first.start_ms == LEAD_IN_MS
+    assert second.start_ms == first.end_ms + GAP_MS
+    scene = next(iter(baker_street.scenes()))
+    assert timeline.scenes[scene.id].end_ms == timeline.length_ms
+    assert [s.start_ms for s in timeline.speech()] == sorted(s.start_ms for s in timeline.speech())
+    with pytest.raises(ValueError, match="one duration and one gap"):
+        Timeline.build(baker_street, [1.0], [1.0], 0)
+
+
+def cue(type: CueType, line_id: str, duration: int | str, offset: int = 0) -> Cue:
+    return Cue.model_validate(
+        {
+            "id": "c1",
+            "type": type,
+            "anchor": Anchor(line_id=line_id, offset_ms=offset),
+            "duration_ms": duration,
+            "intensity": 0.5,
+            "request": LibraryRequest(query="x"),
+        }
+    )
+
+
+def test_cue_spans(baker_street: Script) -> None:
+    timeline = timeline_for(baker_street)
+    line = list(baker_street.lines())[3].id
+    start = timeline.lines[line].start_ms
+    bed = timeline.cue_span(cue(CueType.MUSIC_BED, line, "scene_end", offset=-1500))
+    assert bed.start_ms == start - 1500
+    assert bed.end_ms == timeline.length_ms + SCENE_END_RING_MS
+    knock = timeline.cue_span(cue(CueType.SFX, line, 15_000), asset_ms=1200)
+    assert knock.duration_ms == 1200  # a one-shot plays its sound, not the whole window
+    amb = timeline.cue_span(cue(CueType.AMBIENCE, line, 15_000), asset_ms=1200)
+    assert amb.duration_ms == 15_000  # ambience loops to fill
+    with pytest.raises(ValueError, match="unknown line"):
+        timeline.cue_span(cue(CueType.SFX, "nope", 100))
+
+
+def test_style_presets() -> None:
+    assert not STYLES[StyleName.OFF].any_sound
+    subtle, cinematic = STYLES[StyleName.SUBTLE], STYLES[StyleName.CINEMATIC]
+    assert not subtle.stingers
+    assert cinematic.stingers
+    assert subtle.sfx_budget(60_000) < cinematic.sfx_budget(60_000)
+    assert STYLES[StyleName.OFF].sfx_budget(60_000) == 0
+    assert subtle.sfx_budget(1_000) == 1
+    assert subtle.level_db < STYLES[StyleName.BALANCED].level_db < cinematic.level_db
+
+
+# ------------------------------------------------------------------ rules director
+
+
+def score(script: Script, style: StyleName) -> list[Cue]:
+    result = RulesDirector().score(script, timeline_for(script), Library(), STYLES[style])
+    return result.cue_sheet.cues
+
+
+def test_rules_score_baker_street(baker_street: Script) -> None:
+    timeline = timeline_for(baker_street)
+    result = RulesDirector().score(baker_street, timeline, Library(), STYLES[StyleName.BALANCED])
+    sounds = {c.id: (c.type, c.request.query) for c in result.cue_sheet.cues}  # type: ignore[union-attr]
+    assert sounds == {
+        "ch01-sc01-bed01": (CueType.MUSIC_BED, "bed_warm"),
+        "ch01-sc01-bed02": (CueType.MUSIC_BED, "bed_intrigue"),
+        "ch01-sc01-amb01": (CueType.AMBIENCE, "amb_fireplace"),
+        "ch01-sc01-sfx01": (CueType.SFX, "sfx_paper_rustle"),
+        "end-sting": (CueType.STINGER, "sting_transition"),
+    }
+    result.cue_sheet.check_anchors(baker_street)
+    # Every placement is explained in the trace, with the words that justified it.
+    reasons = {step.result: step.reason for step in result.trace.steps}
+    assert "armchair" in reasons["ch01-sc01-amb01"]
+    assert '"sheet of"' in reasons["ch01-sc01-sfx01"]
+    # The first bed and the fire start before the first word and run to the end.
+    first_bed = result.cue_sheet.cues[0]
+    assert first_bed.anchor.offset_ms < 0
+    assert first_bed.duration_ms != "scene_end"
+    assert result.cue_sheet.cues[1].duration_ms == "scene_end"
+
+
+def test_styles_change_how_much_is_placed(baker_street: Script) -> None:
+    assert score(baker_street, StyleName.OFF) == []
+    subtle = Counter(c.type for c in score(baker_street, StyleName.SUBTLE))
+    assert subtle[CueType.STINGER] == 0
+    assert subtle[CueType.MUSIC_BED] == 2
+
+
+def test_turn_to_danger_gets_a_stinger_and_spot_effects(turning_scene: Script) -> None:
+    cues = score(turning_scene, StyleName.CINEMATIC)
+    beds = [c for c in cues if c.type is CueType.MUSIC_BED]
+    assert [c.mood for c in beds] == [["warm"], ["tense"]]
+    assert beds[1].intensity > beds[0].intensity
+    stings = [c.request.query for c in cues if c.type is CueType.STINGER]  # type: ignore[union-attr]
+    assert stings == ["sting_suspense", "sting_transition"]
+    sfx = [c.request.query for c in cues if c.type is CueType.SFX]  # type: ignore[union-attr]
+    assert "sfx_crowd_shout" in sfx
+    assert sfx.count("sfx_door_knock") == 1  # the second knock is inside the cooldown
+    ambience = [c.request.query for c in cues if c.type is CueType.AMBIENCE]  # type: ignore[union-attr]
+    assert ambience[0] == "amb_fireplace"
+
+    subtle_sfx = [c for c in score(turning_scene, StyleName.SUBTLE) if c.type is CueType.SFX]
+    assert len(subtle_sfx) < len(sfx)
+
+
+def test_mood_words() -> None:
+    found = mood_scores("A strange, curious note. Then a scream!")
+    assert found["intrigue"] == ["strange", "curious", "note"]
+    assert found["tense"] == ["scream"]
+    assert found["somber"] == []
+
+
+# ------------------------------------------------------------------ agent
+
+
+def agent(model: ScriptedChatModel, **generators: bool) -> SoundDirectorAgent:
+    return SoundDirectorAgent(lambda: model, "scripted", generators=generators)
+
+
+def test_agent_edits_the_rules_draft(baker_street: Script) -> None:
+    lines = [line.id for line in baker_street.lines()]
+    model = ScriptedChatModel(
+        replies=[
+            tool_call("get_scene_timing", "Check timing first."),
+            tool_call("search_library", type="sfx", keywords="clock"),
+            tool_call("remove_cue", "The rustle is too busy.", cue_id="ch01-sc01-sfx01"),
+            tool_call(
+                "place_cue",
+                "A clock in the quiet room.",
+                type="sfx",
+                line_id=lines[2],
+                sound="sfx_clock_chime",
+                intensity=0.5,
+            ),
+            tool_call("list_cues"),
+            tool_call(SUBMIT_DECISION, summary="Fire and a warm bed; a clock for stillness."),
+        ]
+    )
+    timeline = timeline_for(baker_street)
+    result = agent(model).score(baker_street, timeline, Library(), STYLES[StyleName.BALANCED])
+    ids = [c.id for c in result.cue_sheet.cues]
+    assert "ch01-sc01-sfx01" not in ids
+    clock = next(c for c in result.cue_sheet.cues if c.id == "ch01-sc01-ai01")
+    assert (clock.anchor.line_id, clock.request) == (
+        lines[2],
+        LibraryRequest(query="sfx_clock_chime"),
+    )
+    assert "end-sting" in ids  # drafted cues it didn't touch stay
+    tools = [step.tool for step in result.trace.steps]
+    assert tools[:3] == ["get_scene_timing", "search_library", "remove_cue"]
+    assert result.trace.steps[2].reason == "The rustle is too busy."
+    result.cue_sheet.check_anchors(baker_street)
+
+
+def test_agent_tool_errors_come_back_to_the_model(baker_street: Script) -> None:
+    line = next(baker_street.lines())
+    model = ScriptedChatModel(
+        replies=[
+            tool_call("place_cue", type="sfx", line_id="nope", sound="sfx_door_knock"),
+            tool_call("place_cue", type="sfx", line_id=line.id, sound="bed_warm"),
+            tool_call("place_cue", type="sfx", line_id=line.id, prompt="a whistle"),
+            tool_call("place_cue", type="sfx", line_id=line.id, sound="sfx_door_knock",
+                      at_text="xylophone"),
+            tool_call("place_cue", type="music_bed", line_id=line.id, sound="bed_warm"),
+            tool_call("remove_cue", cue_id="nope"),
+            tool_call("place_cue", type="sfx", line_id=line.id, prompt="a police whistle",
+                      at_text=line.text.split()[-1]),
+            tool_call(SUBMIT_DECISION, summary="Added a whistle."),
+        ]
+    )  # fmt: skip
+    timeline = timeline_for(baker_street)
+    result = agent(model).score(baker_street, timeline, Library(), STYLES[StyleName.BALANCED])
+    errors = [step.result for step in result.trace.steps if step.error]
+    expected = [
+        "isn't a line in this scene",
+        "is a music_bed, not a sfx",
+        "no generator is configured",
+        "'xylophone' isn't in",
+        "give `duration_ms` or set `until_scene_end`",
+        "no cue nope",
+        "no generator is configured",
+    ]
+    assert len(errors) == len(expected)
+    for error, words in zip(errors, expected, strict=True):
+        assert words in error
+    assert not any(c.id.startswith("ch01-sc01-ai") for c in result.cue_sheet.cues)
+
+
+def test_agent_gives_up_after_its_step_limit(baker_street: Script) -> None:
+    model = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(3)])
+    timeline = timeline_for(baker_street)
+    slow = SoundDirectorAgent(lambda: model, "scripted", max_steps=3)
+    with pytest.raises(AgentStepLimitError):
+        slow.score(baker_street, timeline, Library(), STYLES[StyleName.BALANCED])
+
+
+def test_agent_can_ask_for_a_generated_sound(baker_street: Script) -> None:
+    line = next(baker_street.lines())
+    model = ScriptedChatModel(
+        replies=[
+            tool_call("place_cue", type="sfx", line_id=line.id, prompt="a police whistle"),
+            tool_call(SUBMIT_DECISION, summary="Added a whistle."),
+        ]
+    )
+    timeline = timeline_for(baker_street)
+    result = agent(model, sfx=True).score(
+        baker_street, timeline, Library(), STYLES[StyleName.BALANCED]
+    )
+    whistle = next(c for c in result.cue_sheet.cues if c.id == "ch01-sc01-ai01")
+    assert whistle.request == GenerateRequest(prompt="a police whistle")
+    assert agent(model, sfx=True).fingerprint().endswith("/sfx")
+
+
+def test_agent_respects_the_style(baker_street: Script) -> None:
+    line = next(baker_street.lines())
+    knocks = [
+        tool_call("place_cue", type="sfx", line_id=line.id, sound="sfx_door_knock")
+        for _ in range(8)
+    ]
+    model = ScriptedChatModel(
+        replies=[
+            tool_call("place_cue", type="stinger", line_id=line.id, sound="sting_reveal"),
+            *knocks,
+            tool_call(SUBMIT_DECISION, summary="Knocks."),
+            tool_call("list_cues"),
+            *[tool_call("remove_cue", cue_id=f"ch01-sc01-ai{n:02d}") for n in range(1, 8)],
+            tool_call(SUBMIT_DECISION, summary="One knock."),
+        ]
+    )
+    timeline = timeline_for(baker_street)
+    result = SoundDirectorAgent(lambda: model, "scripted", max_steps=20).score(
+        baker_street, timeline, Library(), STYLES[StyleName.SUBTLE]
+    )
+    errors = [step.result for step in result.trace.steps if step.error]
+    assert any("subtle style allows no stinger cues" in e for e in errors)
+    assert any("more than the subtle style allows" in e for e in errors)
+    sfx = [c for c in result.cue_sheet.cues if c.type is CueType.SFX]
+    assert len(sfx) == 2  # the rules' paper rustle and one knock
+
+
+def test_agent_with_sound_off_does_nothing(baker_street: Script) -> None:
+    model = ScriptedChatModel(replies=[])
+    timeline = timeline_for(baker_street)
+    result = agent(model).score(baker_street, timeline, Library(), STYLES[StyleName.OFF])
+    assert result.cue_sheet.cues == []
+
+
+def test_scene_description_lists_lines_library_and_draft(baker_street: Script) -> None:
+    timeline = timeline_for(baker_street)
+    scene = next(iter(baker_street.scenes()))
+    draft = score(baker_street, StyleName.BALANCED)
+    text = describe_scene(scene, timeline, Library(), draft, STYLES[StyleName.BALANCED])
+    assert "Style: balanced" in text
+    assert f"[{scene.lines[0].id}]" in text
+    assert "- sfx_door_knock (sfx)" in text
+    assert "ch01-sc01-amb01" in text

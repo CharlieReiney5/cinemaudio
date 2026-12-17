@@ -62,7 +62,7 @@ cinemaudio is an agentic pipeline: the graph is fixed, but each decision-making 
 | **Scriptwriter** (fiction) | One chapter | `lookup_character(name)`, `add_character(profile)`, `flag_attribution(line_id, candidates, confidence)`, `mark_scene_break(line_id, mood)` | Script lines with speaker, confidence and mood tags; character bible updates |
 | **Adapter** (nonfiction) | One chapter | `get_section(id)`, `list_key_terms(section)`, `describe_figure(ref)`, `check_coverage(script)` | Host + Expert script lines with source references for every line |
 | **Casting director** | Whole project | `list_voices(filters)`, `preview_voice(voice_id, line)`, `assign_voice(character, voice_id, reason)` | Character-to-voice map with a reason per pick |
-| **Sound director** | One scene | `search_library(mood, type, duration)`, `generate_sfx(prompt, seconds)`, `get_scene_timing(scene_id)`, `place_cue(cue)`, `declare_motif(name, track)` | Cue sheet for the scene: each cue with type, anchor, intensity, source and license |
+| **Sound director** | One scene | `search_library(type, mood, keywords)`, `get_scene_timing()`, `place_cue(type, line_id, sound or prompt, at_text, ...)`, `remove_cue(cue_id)`, `list_cues()`; `declare_motif(name, track)` comes with SND-3 | Cue sheet for the scene: each cue with type, anchor, intensity and a library or generate request; sources and licenses are attached when assets resolve |
 | **Editor (QA)** | One chapter | `align_to_source(script)`, `check_voice_consistency()`, `measure_loudness(file)`, `request_regeneration(target, reason)` | Pass or fail per check, with line references and any regeneration requests |
 
 | ID | Requirement | Priority |
@@ -151,7 +151,7 @@ max_usd = 5.00
 - **Readability:** small modules, one responsibility each; the script and cue-sheet schemas are the documented contracts between modules.
 - **Portability:** macOS and Linux; `ffmpeg` is the only system dependency for audio.
 - **Security:** BYO keys handled as in PRV-4, PRV-8 and PRV-9; no telemetry. This design is for a tool people run on their own computer. A hosted version would need a different approach (server-side encrypted storage per user, or keys that never leave the browser) and is out of scope.
-- **Licensing:** permissive license for the code (MIT or Apache-2.0, to decide). Generated or library audio keeps its own terms; the tool records them (SND-6).
+- **Licensing:** Apache-2.0 for the code. Generated or library audio keeps its own terms; the tool records them (SND-6).
 - **Rights:** the README states users are responsible for having the rights to their source text; demos use public-domain works only.
 
 ## 7. Non-goals
@@ -186,6 +186,9 @@ Made by Charlie on December 17, 2026:
 4. **Code license:** Apache-2.0.
 5. **Cues:** sound cues live only in the cue sheet, separate from the script.
 6. **API keys:** pasted in with `cinemaudio keys set` and stored in the OS keychain; env vars still work and take precedence (PRV-4, PRV-8). Built in Phase 1.
+7. **Speaker attribution:** rule-based by default; the LLM scriptwriter agent is opt-in.
+8. **Kokoro:** an optional extra, so CI and a first install stay light.
+9. **Narrator voice:** the narrator has a voice of their own, separate from Watson's dialogue voice.
 
 ## Open questions
 
@@ -195,4 +198,4 @@ The rest can follow the recommendation unless Charlie says otherwise.
 2. Which public-domain nonfiction text for testing? Candidates: a chapter of Darwin's *On the Origin of Species*, Faraday's *The Chemical History of a Candle*, or an OpenStax textbook chapter (CC BY, so attribution is needed).
 3. Default script LLM for the paid stack: Anthropic, OpenAI or both from day one?
 4. Do we keep Kokoro as the default local voice, or compare it to newer open models before committing?
-5. Which generated sound-effects provider goes first? Candidate: ElevenLabs sound effects (confirm current API and pricing during Phase 2).
+5. Which generated sound-effects provider goes first? Built in Phase 2: ElevenLabs sound effects (`POST /v1/sound-generation`), opt-in and key-gated. Confirm with Charlie before any paid run.

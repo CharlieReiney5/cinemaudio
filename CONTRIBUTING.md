@@ -40,17 +40,18 @@ uv run python -m cinemaudio.schemas.export
 
 | Path | What lives there |
 |---|---|
-| `src/cinemaudio/cli.py` | `cinemaudio init`, `run` and `keys` |
-| `src/cinemaudio/config.py` | `cinemaudio.toml`: the project, its sources, providers and cast |
+| `src/cinemaudio/cli.py` | `cinemaudio init`, `run`, `credits` and `keys` |
+| `src/cinemaudio/config.py` | `cinemaudio.toml`: the project, its sources, providers, cast and sound |
 | `src/cinemaudio/schemas/` | The script and cue sheet formats: the contracts between stages |
 | `src/cinemaudio/pipeline/` | Typed project state, stages, the LangGraph graph, checkpointed runs |
 | `src/cinemaudio/ingest.py` | Plain-text ingest: Gutenberg cleanup, chapters, scene ranges |
 | `src/cinemaudio/fiction/` | Fiction adapter: quote segmenter, rule attributor, scriptwriter agent |
 | `src/cinemaudio/casting.py` | Fixed cast: one voice per character, checked against the provider |
-| `src/cinemaudio/render.py`, `mix.py` | Line-by-line TTS with caching; join, master and encode |
+| `src/cinemaudio/sound/` | The score: library and synthesized CC0 sounds, timeline, style presets, rule director, sound director agent, asset resolution, mixer, credits |
+| `src/cinemaudio/render.py`, `mix.py` | Line-by-line TTS with caching; dialogue plus the scored mix, master and encode |
 | `src/cinemaudio/audio.py` | PCM clips and the ffmpeg calls (loudness, limiting, MP3) |
-| `src/cinemaudio/review.py` | Exit checks: verbatim text, loudness, true peak, voices |
-| `src/cinemaudio/providers/` | Provider interfaces, registry, Kokoro, fake voice, LangChain LLMs |
+| `src/cinemaudio/review.py` | Exit checks: verbatim text, loudness, true peak, voices, dialogue clarity, sound licenses |
+| `src/cinemaudio/providers/` | Provider interfaces, registry, Kokoro, fake voice and sound, ElevenLabs sound effects, LangChain LLMs |
 | `src/cinemaudio/keys.py` | API keys: env, `.env`, OS keychain, owner-only file; redaction |
 | `src/cinemaudio/cache.py` | Content-hash cache with atomic writes |
 | `src/cinemaudio/agents/` | The shared agent loop and decision traces |

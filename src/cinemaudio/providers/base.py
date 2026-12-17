@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 
     from cinemaudio.audio import AudioClip
     from cinemaudio.keys import KeyStore
-    from cinemaudio.schemas import Asset, GenerateRequest, LibraryRequest
 
 
 class ProviderError(RuntimeError):
@@ -70,20 +69,33 @@ class ScriptLLM(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class GeneratedSound:
+    """Audio a generator made, with what the credits need to say about it."""
+
+    data: bytes
+    suffix: str
+    source: str
+    license: str
+    attribution: str | None = None
+
+
 @runtime_checkable
 class SoundProvider(Protocol):
-    """Music beds or sound effects for a cue (Phase 2: library first, then SFX)."""
+    """Generates music or a sound effect from a text prompt (SND-1).
+
+    The royalty-free library is the default and needs no provider; a generator is
+    only used for cues whose request is ``kind = "generate"``.
+    """
 
     name: str
 
-    def fetch(
-        self,
-        request: "LibraryRequest | GenerateRequest",
-        *,
-        duration_ms: int | None,
-        dest: Path,
-    ) -> "Asset":
-        """Find or generate audio for ``request``, save it under ``dest``, return the asset."""
+    def fingerprint(self) -> str:
+        """Model and settings identity; part of the generated asset's cache key."""
+        ...
+
+    def generate(self, prompt: str, *, duration_ms: int | None, loop: bool) -> GeneratedSound:
+        """Make audio for ``prompt``; ``loop`` asks for a seamlessly looping result."""
         ...
 
 

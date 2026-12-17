@@ -79,6 +79,6 @@ A staged pipeline where **the script is the contract**:
 2. **Music:** a curated royalty-free library is the default, with one generated sound-effects provider added early. Generated music comes later behind the same interface.
 3. **Orchestration:** LangGraph, as decided in September. It fits the LLM-pipeline story and Charlie's resume goals.
 
-Proposed, waiting on Charlie's OK: **API keys** can be pasted in and saved to the operating system's keychain, not only set as environment variables (see PRD, PRV-4).
+Decided December 17: **API keys** can be pasted in and saved to the operating system's keychain, not only set as environment variables (see PRD, PRV-4).
 
 Remaining open questions are in [prd.md, Open questions](prd.md#open-questions).

@@ -23,11 +23,12 @@ from cinemaudio.pipeline.stages import StageError, build_stages
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
 from cinemaudio.schemas import Mode
+from cinemaudio.sound.style import StyleName
 from cinemaudio.testing import ScriptedChatModel, tool_call
 
 ALL_STAGES = [
-    Stage.INGEST, Stage.ADAPT_FICTION, Stage.CAST, Stage.SCORE,
-    Stage.RENDER, Stage.MIX, Stage.REVIEW,
+    Stage.INGEST, Stage.ADAPT_FICTION, Stage.CAST, Stage.RENDER,
+    Stage.SCORE, Stage.MIX, Stage.REVIEW,
 ]  # fmt: skip
 
 
@@ -80,6 +81,20 @@ def test_one_command_makes_a_three_voice_mp3(project: Project, keys: KeyStore) -
     assert progress[0].startswith("ingest: 17 paragraphs")
     assert "render: 33 new, 0 from cache" in progress
 
+    # Phase 2: the balanced style scores the scene from the starter library.
+    assert "score: 1 ambience, 2 music_bed, 1 sfx, 1 stinger (balanced)" in progress
+    assert state.cue_sheet is not None
+    assert all(cue.asset is not None for cue in state.cue_sheet.cues)
+    assert state.mix.cues == 5
+    assert set(state.mix.stems) == {"dialogue", "music", "effects"}
+    assert all((project.root / path).is_file() for path in state.mix.stems.values())
+    assert state.mix.background_under_speech_db is not None
+    assert state.mix.background_under_speech_db >= 15
+    checks = {check.name: check.passed for check in state.review.checks}
+    assert checks["dialogue clarity"]
+    assert checks["sound licenses"]
+    assert "CC0-1.0" in (build / "CREDITS.md").read_text()
+
 
 def test_second_run_reuses_everything(project: Project, keys: KeyStore) -> None:
     run_project(context(project, keys))
@@ -131,10 +146,66 @@ def test_fresh_or_changed_config_starts_a_new_run(project: Project, keys: KeySto
     assert not run_project(context(project, keys)).resumed  # not the config that stopped
 
 
+def test_sound_style_changes_remix_without_rerendering(project: Project, keys: KeyStore) -> None:
+    run_project(context(project, keys))
+    voice = FakeVoice()
+    progress: list[str] = []
+    plain = run_project(
+        context(
+            project,
+            keys,
+            voice_override=voice,
+            style_override=StyleName.OFF,
+            report=progress.append,
+        )
+    ).state
+    assert voice.calls == []  # the voices are reused; only the score and mix change
+    assert "score: no cues (off)" in progress
+    assert plain.mix is not None
+    assert plain.mix.cues == 0
+    assert plain.mix.stems == {}
+    assert not (project.build_dir / "stems").exists()
+    assert plain.review is not None
+    assert "dialogue clarity" not in {check.name for check in plain.review.checks}
+
+
+def test_a_hand_edited_cue_sheet_wins(project: Project, keys: KeyStore) -> None:
+    first_line = "ch01-l0001"
+    sheet = {
+        "schema_version": "0.1",
+        "cues": [
+            {
+                "id": "rain",
+                "type": "ambience",
+                "anchor": {"line_id": first_line, "offset_ms": -500},
+                "duration_ms": "scene_end",
+                "intensity": 0.5,
+                "request": {"kind": "library", "query": "rain on the window"},
+            }
+        ],
+    }
+    (project.root / "my-cues.json").write_text(json.dumps(sheet))
+    sound = project.config.sound.model_copy(update={"cues": Path("my-cues.json")})
+    edited = replace(project, config=project.config.model_copy(update={"sound": sound}))
+    progress: list[str] = []
+    state = run_project(context(edited, keys, report=progress.append)).state
+    assert "score: using your cue sheet my-cues.json" in progress
+    assert state.cue_sheet is not None
+    (rain,) = state.cue_sheet.cues
+    assert rain.asset is not None
+    assert "Rain" in (rain.asset.attribution or "")
+
+    sheet["cues"][0]["anchor"] = {"line_id": "ch09-l0001"}  # type: ignore[index]
+    (project.root / "my-cues.json").write_text(json.dumps(sheet))
+    with pytest.raises(StageError, match="can't use the cue sheet"):
+        run_project(context(edited, keys), fresh=True)
+
+
 def test_checkpoint_allowlist_covers_the_state() -> None:
     names = {name for _, name in checkpoint_types()}
     assert {"ProjectState", "Script", "ScriptLine", "SourceText", "Casting", "Stage"} <= names
     assert {"MixResult", "ReviewReport", "LineKind", "Mode"} <= names
+    assert {"CueSheet", "Cue", "Asset", "CueType"} <= names
 
 
 def test_nonfiction_is_a_clear_error_for_now(project: Project, keys: KeyStore) -> None:
