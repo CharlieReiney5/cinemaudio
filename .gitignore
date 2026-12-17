@@ -1,0 +1,32 @@
+# Secrets: API keys never go in the repo (PRV-9)
+.env
+.env.*
+!.env.example
+credentials.toml
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Tooling caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# cinemaudio project output (renders, caches, traces)
+projects/
+*.wav
+*.mp3
+*.m4b
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
