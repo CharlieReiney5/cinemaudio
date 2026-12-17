@@ -30,3 +30,6 @@ projects/
 .idea/
 .vscode/
 .DS_Store
+
+# cinemaudio project state (checkpoints, content cache) and outputs
+.cinemaudio/

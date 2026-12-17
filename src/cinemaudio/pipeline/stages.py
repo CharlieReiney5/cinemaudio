@@ -1,16 +1,40 @@
 """Stage functions: the logic behind each graph node (PIPE-8).
 
 Each stage is a plain function ``ProjectState -> StateUpdate``, so it can be unit
-tested without building the graph. In Phase 0 every stage is a placeholder that only
-records that it ran; Phase 1 replaces them one at a time.
+tested without building the graph. :func:`placeholder` stands in for stages a phase
+hasn't built yet; :func:`build_stages` returns the real Phase 1 stages bound to a
+:class:`~cinemaudio.pipeline.context.RunContext`.
+
+The stages do the boring path in plain code (ingest, split, assemble, render, mix)
+and hand judgment calls to an attributor: rules by default, or the scriptwriter
+agent. Each stage also writes its output to ``build/`` so a person can read it.
 """
 
+from pathlib import Path
 from typing import Any, Protocol
 
+from pydantic import BaseModel
+
+from cinemaudio.cache import content_key
+from cinemaudio.casting import fixed_cast
+from cinemaudio.fiction.adapt import build_script, verbatim_problems
+from cinemaudio.fiction.segment import segment_chapter
+from cinemaudio.ingest import ingest_txt
+from cinemaudio.mix import mix, pauses
+from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.state import ProjectState, Stage
+from cinemaudio.render import render_script
+from cinemaudio.review import review
+from cinemaudio.schemas import CueSheet, Script
 
 StateUpdate = dict[str, Any]
 """A partial update: only the ``ProjectState`` fields a stage changed."""
+
+ADAPT_VERSION = "1"
+
+
+class StageError(RuntimeError):
+    """A stage could not finish."""
 
 
 class StageFn(Protocol):
@@ -31,3 +55,132 @@ def placeholder(stage: Stage) -> StageFn:
 
 
 DEFAULT_STAGES: dict[Stage, StageFn] = {stage: placeholder(stage) for stage in Stage}
+
+
+def _need[T](value: T | None, what: str) -> T:
+    if value is None:
+        raise StageError(f"{what} is missing; an earlier stage didn't run")
+    return value
+
+
+def _publish(path: Path, value: BaseModel) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value.model_dump_json(indent=2, exclude_none=True) + "\n", encoding="utf-8")
+
+
+def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
+    """Build the Phase 1 stages, bound to ``ctx``."""
+    project, config = ctx.project, ctx.project.config
+    build = project.build_dir
+
+    def ingest(state: ProjectState) -> StateUpdate:
+        """Read the source text and cut out the configured excerpt."""
+        source = ingest_txt(state.source_path, start=config.source.start, end=config.source.end)
+        _publish(build / "source.json", source)
+        chapter = source.chapters[0]
+        ctx.report(f"ingest: {len(chapter.paragraphs)} paragraphs, {len(chapter.text):,} chars")
+        return {"source": source, "completed": [Stage.INGEST]}
+
+    def adapt_fiction(state: ProjectState) -> StateUpdate:
+        """Split, attribute and assemble the script; verify it is verbatim."""
+        chapter = _need(state.source, "source").chapters[0]
+        attributor = ctx.attributor
+        key = content_key(
+            ADAPT_VERSION, chapter, config.cast, attributor.fingerprint(), config.project.title
+        )
+        script = ctx.cache.load_model("script", key, Script)
+        if script is None:
+            segments = segment_chapter(chapter)
+            result = attributor.attribute(segments, config.cast)
+            script = build_script(config.project.title, chapter, segments, result, config.cast)
+            if problems := verbatim_problems(script, chapter):
+                raise StageError(f"script isn't verbatim: {'; '.join(problems)}")
+            ctx.cache.save_model("script", key, script)
+            if result.trace is not None:
+                result.trace.write(build / "traces")
+            ctx.report(
+                f"adapt: {sum(1 for _ in script.lines())} lines ({attributor.fingerprint()})"
+            )
+        else:
+            ctx.report("adapt: script unchanged, reused from cache")
+        _publish(build / "script.json", script)
+        return {"script": script, "completed": [Stage.ADAPT_FICTION]}
+
+    def adapt_nonfiction(state: ProjectState) -> StateUpdate:
+        """Nonfiction (Host + Expert) arrives in Phase 3."""
+        raise StageError("nonfiction adaptation isn't built yet (Phase 3)")
+
+    def cast(state: ProjectState) -> StateUpdate:
+        """Give every character its fixed voice."""
+        script = _need(state.script, "script")
+        voice = ctx.voice
+        casting = fixed_cast(script, config.cast, voice.name, voice.voices())
+        _publish(build / "cast.json", casting)
+        picks = ", ".join(f"{c}={a.voice}" for c, a in casting.voices.items())
+        ctx.report(f"cast: {picks}")
+        return {"casting": casting, "completed": [Stage.CAST]}
+
+    def score(state: ProjectState) -> StateUpdate:
+        """No cues yet: the sound director arrives in Phase 2."""
+        cue_sheet = CueSheet()
+        _publish(build / "cues.json", cue_sheet)
+        return {"cue_sheet": cue_sheet, "completed": [Stage.SCORE]}
+
+    def render(state: ProjectState) -> StateUpdate:
+        """Speak every line, reusing cached audio."""
+        script = _need(state.script, "script")
+
+        def progress(index: int, total: int, reused: bool) -> None:
+            if not reused and (index == total or index % 10 == 0):
+                ctx.report(f"render: line {index}/{total}")
+
+        renders, stats = render_script(
+            script,
+            _need(state.casting, "casting"),
+            ctx.voice,
+            ctx.cache,
+            project.root,
+            speed=config.render.speed,
+            on_line=progress,
+        )
+        ctx.report(f"render: {stats.rendered} new, {stats.reused} from cache")
+        return {"renders": renders, "completed": [Stage.RENDER]}
+
+    def mix_stage(state: ProjectState) -> StateUpdate:
+        """Join the lines with pauses and master the MP3."""
+        script = _need(state.script, "script")
+        chapter = _need(state.source, "source").chapters[0]
+        result, reused = mix(
+            state.renders,
+            pauses(script, chapter, config.mix),
+            config.mix,
+            project.root,
+            build,
+            project.slug,
+        )
+        ctx.report(f"mix: {result.mp3}" + (" (unchanged)" if reused else ""))
+        return {"mix": result, "completed": [Stage.MIX]}
+
+    def review_stage(state: ProjectState) -> StateUpdate:
+        """Check the result and list what a person should listen to."""
+        result = _need(state.mix, "mix")
+        report = review(
+            _need(state.script, "script"),
+            _need(state.source, "source").chapters[0],
+            _need(state.casting, "casting"),
+            project.root / result.mp3,
+            config.mix,
+        )
+        _publish(build / "review.json", report)
+        return {"review": report, "completed": [Stage.REVIEW]}
+
+    return {
+        Stage.INGEST: ingest,
+        Stage.ADAPT_FICTION: adapt_fiction,
+        Stage.ADAPT_NONFICTION: adapt_nonfiction,
+        Stage.CAST: cast,
+        Stage.SCORE: score,
+        Stage.RENDER: render,
+        Stage.MIX: mix_stage,
+        Stage.REVIEW: review_stage,
+    }

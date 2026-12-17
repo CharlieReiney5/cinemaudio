@@ -181,15 +181,18 @@ Made by Charlie on December 11, 2026:
 2. **Music:** curated royalty-free library first, plus one generated sound-effects provider early; generated music later.
 3. **Orchestration:** LangGraph (PIPE-7), for its checkpointing and human-in-the-loop support and for resume value.
 
-Proposed, waiting on Charlie's OK: **API keys** can be pasted in and stored in the OS keychain; env vars still work and take precedence (PRV-4, PRV-8). Charlie asked whether to allow pasting keys; this is the recommended answer.
+Made by Charlie on December 17, 2026:
+
+4. **Code license:** Apache-2.0.
+5. **Cues:** sound cues live only in the cue sheet, separate from the script.
+6. **API keys:** pasted in with `cinemaudio keys set` and stored in the OS keychain; env vars still work and take precedence (PRV-4, PRV-8). Built in Phase 1.
 
 ## Open questions
 
 The rest can follow the recommendation unless Charlie says otherwise.
 
-1. Code license: MIT or Apache-2.0? Recommended: Apache-2.0 (patent grant, common for AI tooling).
-2. Public now or at the first demo? Recommended: flip the repo public once the README, license and first demo are in.
-3. Which public-domain nonfiction text for testing? Candidates: a chapter of Darwin's *On the Origin of Species*, Faraday's *The Chemical History of a Candle*, or an OpenStax textbook chapter (CC BY, so attribution is needed).
-4. Default script LLM for the paid stack: Anthropic, OpenAI or both from day one?
-5. Do we keep Kokoro as the default local voice, or compare it to newer open models before committing?
-6. Which generated sound-effects provider goes first? Candidate: ElevenLabs sound effects (confirm current API and pricing during Phase 2).
+1. Public now or at the first demo? Recommended: flip the repo public once the README, license and first demo are in.
+2. Which public-domain nonfiction text for testing? Candidates: a chapter of Darwin's *On the Origin of Species*, Faraday's *The Chemical History of a Candle*, or an OpenStax textbook chapter (CC BY, so attribution is needed).
+3. Default script LLM for the paid stack: Anthropic, OpenAI or both from day one?
+4. Do we keep Kokoro as the default local voice, or compare it to newer open models before committing?
+5. Which generated sound-effects provider goes first? Candidate: ElevenLabs sound effects (confirm current API and pricing during Phase 2).

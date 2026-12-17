@@ -1,0 +1,159 @@
+import hashlib
+import sys
+import types
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cinemaudio.keys import KeyStore, MissingKeyError
+from cinemaudio.providers import SCRIPT_LLMS, VOICES, ProviderContext, ProviderError, kokoro
+from cinemaudio.providers.base import Registry
+from cinemaudio.providers.fake import FakeVoice
+from cinemaudio.providers.llm import LangChainScriptLLM
+
+
+def context(keys: KeyStore, tmp_path: Path, **settings: Any) -> ProviderContext:
+    return ProviderContext(keys=keys, cache_dir=tmp_path, settings=settings)
+
+
+def test_registry_create_and_errors(keys: KeyStore, tmp_path: Path) -> None:
+    registry: Registry[str] = Registry("thing")
+
+    @registry.register("echo")
+    def _echo(ctx: ProviderContext) -> str:
+        return ctx.model or "default"
+
+    assert registry.create("echo", context(keys, tmp_path)) == "default"
+    assert registry.create("echo:big", context(keys, tmp_path)) == "big"
+    with pytest.raises(ProviderError, match=r"unknown thing provider 'nope' \(known: echo\)"):
+        registry.create("nope", context(keys, tmp_path))
+    with pytest.raises(ValueError, match="already registered"):
+        registry.register("echo")(_echo)
+
+
+def test_builtin_names() -> None:
+    assert {"fake", "kokoro"} <= set(VOICES.names())
+    assert {"anthropic", "openai", "ollama"} <= set(SCRIPT_LLMS.names())
+
+
+def test_fake_voice_is_deterministic_and_distinct(keys: KeyStore, tmp_path: Path) -> None:
+    voice = VOICES.create("fake", context(keys, tmp_path))
+    a = voice.synthesize("Hello there.", "bm_lewis")
+    assert a == voice.synthesize("Hello there.", "bm_lewis")
+    assert a != voice.synthesize("Hello there.", "bm_daniel")
+    assert voice.synthesize("Hello there, Watson.", "bm_lewis").duration_ms > a.duration_ms
+    assert isinstance(voice, FakeVoice)
+    assert voice.calls[0] == ("bm_lewis", "Hello there.")
+
+
+# ---------------------------------------------------------------- kokoro
+
+
+def fake_model_file(tmp_path: Path, payload: bytes) -> kokoro.ModelFile:
+    return kokoro.ModelFile(name="model.bin", sha256=hashlib.sha256(payload).hexdigest(), size_mb=1)
+
+
+def test_ensure_file_downloads_and_verifies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"weights"
+    spec = fake_model_file(tmp_path, payload)
+    fetched: list[str] = []
+
+    def fake_download(url: str, dest: Path) -> None:
+        fetched.append(url)
+        Path(dest).write_bytes(payload)
+
+    monkeypatch.setattr("urllib.request.urlretrieve", fake_download)
+    path = kokoro.ensure_file(tmp_path / "models", spec)
+    assert path.read_bytes() == payload
+    assert fetched == [spec.url]
+    assert spec.url.startswith("https://github.com/")
+    kokoro.ensure_file(tmp_path / "models", spec)  # already there: no second download
+    assert len(fetched) == 1
+
+
+def test_ensure_file_rejects_bad_checksum(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = fake_model_file(tmp_path, b"expected")
+    monkeypatch.setattr(
+        "urllib.request.urlretrieve", lambda url, dest: Path(dest).write_bytes(b"evil")
+    )
+    with pytest.raises(ProviderError, match="checksum"):
+        kokoro.ensure_file(tmp_path, spec)
+    assert list(tmp_path.iterdir()) == []
+    with pytest.raises(ProviderError, match="missing"):
+        kokoro.ensure_file(tmp_path, spec, download=False)
+
+
+def test_kokoro_without_extra_explains_how_to_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", None)
+    voice = kokoro.KokoroVoice(tmp_path, download=False)
+    with pytest.raises(ProviderError, match="--extra kokoro"):
+        voice.synthesize("Hi.", "bm_lewis")
+
+
+def test_kokoro_synthesizes_through_the_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    np = pytest.importorskip("numpy")
+    calls: list[tuple[str, str, float, str]] = []
+
+    class Engine:
+        def __init__(self, model: str, voices: str) -> None:
+            assert model.endswith("kokoro-v1.0.onnx")
+
+        def create(self, text: str, *, voice: str, speed: float, lang: str) -> Any:
+            calls.append((text, voice, speed, lang))
+            return np.array([0.0, 0.5, -2.0], dtype=np.float32), 24_000
+
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Engine))
+    for spec in (kokoro.MODEL, kokoro.VOICE_PACK):
+        (tmp_path / spec.name).write_bytes(b"x")
+    voice = VOICES.create(
+        "kokoro", context(KeyStore(environ={}), tmp_path, model_dir=str(tmp_path))
+    )
+    clip = voice.synthesize("Hi.", "bm_lewis", speed=1.1)
+    assert calls == [("Hi.", "bm_lewis", 1.1, "en-gb")]
+    assert clip.sample_rate == 24_000
+    assert clip.pcm == np.array([0, 16383, -32767], dtype="<i2").tobytes()
+    with pytest.raises(ProviderError, match="isn't an English voice"):
+        voice.synthesize("Hola.", "ef_dora")
+    assert "bm_lewis" in {v.id for v in voice.voices()}
+    assert voice.fingerprint().startswith("kokoro-v1.0/")
+
+
+# ---------------------------------------------------------------- script LLMs
+
+
+def test_llm_needs_a_key_before_building(keys: KeyStore, tmp_path: Path) -> None:
+    llm = SCRIPT_LLMS.create("anthropic", context(keys, tmp_path))
+    assert llm.fingerprint() == "anthropic:claude-sonnet-5-5"
+    with pytest.raises(MissingKeyError, match="cinemaudio keys set anthropic"):
+        llm.chat_model()
+
+
+def test_llm_without_its_extra_explains_how_to_install(
+    keys: KeyStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys.set("openai", "sk-test")
+    monkeypatch.setitem(sys.modules, "langchain_openai", None)
+    llm = SCRIPT_LLMS.create("openai:gpt-4.1-mini", context(keys, tmp_path))
+    assert llm.fingerprint() == "openai:gpt-4.1-mini"
+    with pytest.raises(ProviderError, match="--extra openai"):
+        llm.chat_model()
+
+
+def test_keyless_llm_builds_without_a_key(keys: KeyStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_init(model: str, **kwargs: Any) -> str:
+        seen.update(kwargs, model=model)
+        return "chat-model"
+
+    monkeypatch.setattr("langchain.chat_models.init_chat_model", fake_init)
+    llm = LangChainScriptLLM("ollama", "llama3.1", keys)
+    assert llm.chat_model() == "chat-model"  # type: ignore[comparison-overlap]
+    assert seen == {"model": "llama3.1", "model_provider": "ollama", "temperature": 0}

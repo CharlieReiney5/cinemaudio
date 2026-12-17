@@ -1,0 +1,124 @@
+"""Run a project end to end, resuming after a failure (PIPE-3).
+
+LangGraph saves the state to SQLite after every stage. A run that fails leaves its
+thread with stages still to go, so the next ``cinemaudio run`` resumes that thread
+from the failed stage instead of starting over. A finished thread, a changed config,
+or ``fresh=True`` starts a new one. Expensive work (the script, each spoken line,
+the mix) is also content-cached, so even a fresh run only redoes what changed.
+"""
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any, get_args
+
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.checkpoint.sqlite import SqliteSaver
+from pydantic import BaseModel
+
+from cinemaudio.cache import content_key, write_atomic
+from cinemaudio.pipeline.context import RunContext
+from cinemaudio.pipeline.graph import compile_pipeline
+from cinemaudio.pipeline.stages import build_stages
+from cinemaudio.pipeline.state import ProjectState
+
+CHECKPOINTS = "checkpoints.sqlite"
+POINTER = "run.json"
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    """How a run went: the final state, and whether it picked up an earlier run."""
+
+    state: ProjectState
+    thread_id: str
+    resumed: bool
+
+
+def checkpoint_types(model: type[BaseModel] = ProjectState) -> set[tuple[str, str]]:
+    """List every model and enum the state can hold, as ``(module, name)`` pairs.
+
+    LangGraph only rebuilds types on this allowlist when it reads a checkpoint back,
+    so a tampered checkpoint file can't make it import arbitrary classes.
+    """
+    found: set[tuple[str, str]] = set()
+
+    def visit(annotation: Any) -> None:
+        for arg in (annotation, *get_args(annotation)):
+            if isinstance(arg, type) and issubclass(arg, BaseModel | Enum):
+                key = (arg.__module__, arg.__qualname__)
+                if key in found:
+                    continue
+                found.add(key)
+                if issubclass(arg, BaseModel):
+                    for field in arg.model_fields.values():
+                        visit(field.annotation)
+            elif arg is not annotation:
+                visit(arg)
+
+    visit(model)
+    return found
+
+
+@contextmanager
+def open_checkpointer(state_dir: Path) -> Iterator[SqliteSaver]:
+    """Open a SQLite checkpointer in the project's state directory."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(state_dir / CHECKPOINTS, check_same_thread=False)
+    serde = JsonPlusSerializer(allowed_msgpack_modules=sorted(checkpoint_types()))
+    try:
+        yield SqliteSaver(conn, serde=serde)
+    finally:
+        conn.close()
+
+
+def _thread_config(thread_id: str) -> RunnableConfig:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
+    """Run (or resume) the pipeline for ``ctx.project``."""
+    project = ctx.project
+    pointer = project.state_dir / POINTER
+    config_key = content_key(project.config)
+    initial = ProjectState(
+        mode=project.config.project.mode,
+        source_path=project.source_path,
+        project_dir=project.root,
+    )
+    with open_checkpointer(project.state_dir) as saver:
+        graph = compile_pipeline(build_stages(ctx), checkpointer=saver)
+        thread_id = None if fresh else _resumable(graph, pointer, config_key)
+        resumed = thread_id is not None
+        if thread_id is None:
+            thread_id = uuid.uuid4().hex
+            write_atomic(
+                pointer, json.dumps({"thread_id": thread_id, "config": config_key}).encode()
+            )
+        config = _thread_config(thread_id)
+        if resumed:
+            ctx.report(f"resuming the last run from {', '.join(graph.get_state(config).next)}")
+        graph.invoke(None if resumed else initial, config)
+        values = graph.get_state(config).values
+    return RunOutcome(ProjectState.model_validate(values), thread_id, resumed)
+
+
+def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:
+    """Return the last run's thread if it stopped partway and the config hasn't changed."""
+    if not pointer.exists():
+        return None
+    try:
+        saved = json.loads(pointer.read_text(encoding="utf-8"))
+        thread_id, saved_key = str(saved["thread_id"]), str(saved["config"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    if saved_key != config_key:
+        return None
+    snapshot = graph.get_state(_thread_config(thread_id))
+    return thread_id if snapshot.next else None
