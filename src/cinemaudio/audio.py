@@ -121,7 +121,7 @@ def ffmpeg() -> str:
 def _run(args: list[str]) -> str:
     """Run ffmpeg and return its stderr, where it prints measurements."""
     done = subprocess.run(
-        [ffmpeg(), "-hide_banner", "-nostdin", *args],
+        [ffmpeg(), "-hide_banner", "-nostdin", "-nostats", *args],
         capture_output=True,
         text=True,
         check=False,
@@ -132,14 +132,19 @@ def _run(args: list[str]) -> str:
     return done.stderr
 
 
-_JSON_BLOCK = re.compile(r"\{[^{}]*\}\s*$", re.DOTALL)
+_JSON_BLOCK = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}", re.DOTALL)
 
 
 def _loudnorm_json(stderr: str) -> dict[str, str]:
-    match = _JSON_BLOCK.search(stderr.strip())
-    if match is None:
-        raise AudioError("ffmpeg printed no loudness measurement")
-    data: dict[str, str] = json.loads(match.group(0))
+    """Return loudnorm's measurement, the last JSON block it printed.
+
+    Some ffmpeg builds print stats or notices after the block, so it isn't anchored to the end.
+    """
+    blocks = _JSON_BLOCK.findall(stderr)
+    if not blocks:
+        tail = "\n".join(stderr.strip().splitlines()[-8:])
+        raise AudioError(f"ffmpeg printed no loudness measurement:\n{tail}")
+    data: dict[str, str] = json.loads(blocks[-1])
     return data
 
 
