@@ -1,0 +1,46 @@
+# Outside Briony Lodge (chapter II): a carriage, a street brawl, the crowd, then
+# the smoke-rocket and the cry of fire. The action scene for beds and stingers.
+# Run it with `uv run cinemaudio run examples/briony-lodge`.
+
+[project]
+title = "A Scandal in Bohemia: Briony Lodge"
+mode = "fiction"
+
+[source]
+path = "../../test-corpus/a-scandal-in-bohemia.txt"
+start = "“She will not be able to. But I hear the rumble of wheels."
+end = "quiet streets which lead towards the Edgeware Road."
+
+[providers]
+script = "rules"
+voice = "kokoro"   # free, local; needs `uv sync --extra kokoro`
+director = "rules"
+
+[sound]
+style = "cinematic"
+
+[cast]
+narrator_voice = "bm_george"
+default_voice = "am_michael"
+first_person = "watson"    # the narrator is Watson: "I" in a quote is him
+
+[cast.characters.holmes]
+name = "Sherlock Holmes"
+aliases = ["Holmes", "Mr. Holmes"]
+pronoun = "he"
+description = "Consulting detective; quick, dry, precise."
+voice = "bm_lewis"
+
+[cast.characters.watson]
+name = "Dr. John Watson"
+aliases = ["Watson", "Doctor"]
+pronoun = "he"
+description = "Holmes's friend and the story's narrator; warm and steady."
+voice = "bm_daniel"
+
+[cast.characters.irene]
+name = "Irene Adler"
+aliases = ["Irene", "Miss Adler", "the lady"]
+pronoun = "she"
+description = "The woman. Composed, warm, quick to act."
+voice = "bf_emma"

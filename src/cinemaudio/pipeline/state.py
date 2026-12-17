@@ -31,8 +31,8 @@ class Stage(StrEnum):
     ADAPT_FICTION = "adapt_fiction"
     ADAPT_NONFICTION = "adapt_nonfiction"
     CAST = "cast"
-    SCORE = "score"
     RENDER = "render"
+    SCORE = "score"
     MIX = "mix"
     REVIEW = "review"
 

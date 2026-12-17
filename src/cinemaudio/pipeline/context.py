@@ -14,9 +14,22 @@ from cinemaudio.config import Project
 from cinemaudio.fiction.attribution import Attributor, RulesAttributor
 from cinemaudio.fiction.scriptwriter import ScriptwriterAgent
 from cinemaudio.keys import KeyStore
-from cinemaudio.providers import SCRIPT_LLMS, VOICES, ProviderContext, VoiceProvider
+from cinemaudio.providers import (
+    MUSIC,
+    SCRIPT_LLMS,
+    SFX,
+    VOICES,
+    ProviderContext,
+    SoundProvider,
+    VoiceProvider,
+)
+from cinemaudio.sound.agent import SoundDirectorAgent
+from cinemaudio.sound.director import RulesDirector, SoundDirector
+from cinemaudio.sound.library import Library
+from cinemaudio.sound.style import STYLES, Style, StyleName
 
 RULES = "rules"
+LIBRARY = "library"
 
 
 def _quiet(message: str) -> None:
@@ -32,6 +45,8 @@ class RunContext:
     report: Callable[[str], None] = _quiet
     voice_override: VoiceProvider | None = None
     attributor_override: Attributor | None = None
+    director_override: SoundDirector | None = None
+    style_override: StyleName | None = None
 
     @cached_property
     def cache(self) -> ContentCache:
@@ -64,3 +79,41 @@ class RunContext:
             return RulesAttributor()
         llm = SCRIPT_LLMS.create(spec, self._provider_context(spec))
         return ScriptwriterAgent(llm.chat_model, llm.fingerprint())
+
+    @cached_property
+    def style(self) -> Style:
+        """The sound style: the run's override, else the project's."""
+        return STYLES[self.style_override or self.project.config.sound.style]
+
+    @cached_property
+    def library(self) -> Library:
+        """The starter library plus any manifests the project lists."""
+        extras = [self.project.root / p for p in self.project.config.sound.libraries]
+        return Library.with_extras(extras)
+
+    @cached_property
+    def generators(self) -> dict[str, SoundProvider | None]:
+        """The music and SFX generators, or ``None`` where the library is the only source."""
+        providers = self.project.config.providers
+        out: dict[str, SoundProvider | None] = {}
+        for kind, spec, registry in (
+            ("music", providers.music, MUSIC),
+            ("sfx", providers.sfx, SFX),
+        ):
+            out[kind] = (
+                None if spec == LIBRARY else registry.create(spec, self._provider_context(spec))
+            )
+        return out
+
+    @cached_property
+    def director(self) -> SoundDirector:
+        """Rules by default; the sound director agent when an LLM is configured."""
+        if self.director_override is not None:
+            return self.director_override
+        spec = self.project.config.providers.director
+        if spec == RULES:
+            return RulesDirector()
+        llm = SCRIPT_LLMS.create(spec, self._provider_context(spec))
+        providers = self.project.config.providers
+        can = {"music": providers.music != LIBRARY, "sfx": providers.sfx != LIBRARY}
+        return SoundDirectorAgent(llm.chat_model, llm.fingerprint(), generators=can)

@@ -1,6 +1,7 @@
 """Command-line entry point.
 
-``cinemaudio init`` writes a project file, ``cinemaudio run`` turns it into audio, and
+``cinemaudio init`` writes a project file, ``cinemaudio run`` turns it into audio,
+``cinemaudio credits`` lists every sound used and its license (SND-6), and
 ``cinemaudio keys`` saves API keys in the OS keychain (PRV-4, PRV-8). Every error a
 user can cause is printed as one line, with any API key scrubbed out (PRV-9).
 """
@@ -23,6 +24,10 @@ from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.run import RunOutcome, run_project
 from cinemaudio.pipeline.stages import StageError
 from cinemaudio.providers import ProviderError
+from cinemaudio.schemas import CueSheet
+from cinemaudio.sound.credits import credits_markdown
+from cinemaudio.sound.library import LibraryError
+from cinemaudio.sound.style import StyleName
 
 USER_ERRORS = (
     AgentError,
@@ -30,6 +35,7 @@ USER_ERRORS = (
     CastingError,
     ConfigError,
     IngestError,
+    LibraryError,
     MissingKeyError,
     ProviderError,
     StageError,
@@ -55,6 +61,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("project", type=Path, nargs="?", default=Path(), help="project folder")
     run.add_argument("--fresh", action="store_true", help="start over instead of resuming")
     run.add_argument("--voice", help="voice provider for this run, e.g. 'fake' for a dry run")
+    run.add_argument(
+        "--sound",
+        choices=[s.value for s in StyleName],
+        help="sound style for this run; 'off' gives plain narration to compare against",
+    )
+
+    credits = commands.add_parser("credits", help="list every sound used and its license")
+    credits.add_argument("project", type=Path, nargs="?", default=Path(), help="project folder")
 
     keys = commands.add_parser("keys", help="manage API keys")
     key_commands = keys.add_subparsers(dest="keys_command", metavar="ACTION", required=True)
@@ -75,6 +89,7 @@ def main(argv: Sequence[str] | None = None, *, keys: KeyStore | None = None) -> 
     commands: dict[str, Callable[[argparse.Namespace, KeyStore], int]] = {
         "init": _init,
         "run": _run,
+        "credits": _credits,
         "keys": _keys,
     }
     if args.command is None:
@@ -121,7 +136,8 @@ def _run(args: argparse.Namespace, keys: KeyStore) -> int:
         project = replace(
             project, config=project.config.model_copy(update={"providers": providers})
         )
-    ctx = RunContext(project, keys=keys, report=_progress)
+    style = StyleName(args.sound) if args.sound else None
+    ctx = RunContext(project, keys=keys, report=_progress, style_override=style)
     print(f"Adapting {project.config.project.title!r}", file=sys.stderr)
     try:
         outcome = run_project(ctx, fresh=args.fresh)
@@ -142,12 +158,27 @@ def _summarize(outcome: RunOutcome, project: Project) -> None:
     print(f"\n{project.root / state.mix.mp3}")
     print(f"  {seconds:.1f} s, {len(voices)} voices ({', '.join(voices)})")
     print(f"  {report.integrated_lufs:.1f} LUFS, true peak {report.true_peak_db:.1f} dBTP")
+    if state.mix.cues:
+        print(f"  {state.mix.cues} sound cues; credits in {project.build_dir / 'CREDITS.md'}")
     for check in report.checks:
         print(f"  {'ok ' if check.passed else 'FAIL'} {check.name}: {check.detail}")
     if report.needs_review:
         print(f"  listen to {len(report.needs_review)} line(s) whose speaker was a guess:")
         for line in report.needs_review:
             print(f"    {line}")
+
+
+# ---------------------------------------------------------------- credits
+
+
+def _credits(args: argparse.Namespace, keys: KeyStore) -> int:
+    project = Project.load(args.project)
+    path = project.build_dir / "cues.json"
+    if not path.is_file():
+        raise ConfigError(f"no cue sheet yet at {path}; run `cinemaudio run` first")
+    cue_sheet = CueSheet.model_validate_json(path.read_text(encoding="utf-8"))
+    print(credits_markdown(project.config.project.title, cue_sheet), end="")
+    return 0
 
 
 # ---------------------------------------------------------------- keys

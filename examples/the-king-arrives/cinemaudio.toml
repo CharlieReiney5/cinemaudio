@@ -1,0 +1,39 @@
+# The King of Bohemia arrives at Baker Street: hoofs and wheels at the curb, the
+# bell, a heavy step on the stairs and a knock. A short scene for spot effects.
+# Run it with `uv run cinemaudio run examples/the-king-arrives`.
+
+[project]
+title = "A Scandal in Bohemia: The King Arrives"
+mode = "fiction"
+
+[source]
+path = "../../test-corpus/a-scandal-in-bohemia.txt"
+start = "As he spoke there was the sharp sound of horses"
+end = "“Come in!” said Holmes."
+
+[providers]
+script = "rules"
+voice = "kokoro"   # free, local; needs `uv sync --extra kokoro`
+director = "rules"
+
+[sound]
+style = "cinematic"
+
+[cast]
+narrator_voice = "bm_george"
+default_voice = "am_michael"
+first_person = "watson"    # the narrator is Watson: "I" in a quote is him
+
+[cast.characters.holmes]
+name = "Sherlock Holmes"
+aliases = ["Holmes", "Mr. Holmes"]
+pronoun = "he"
+description = "Consulting detective; quick, dry, precise."
+voice = "bm_lewis"
+
+[cast.characters.watson]
+name = "Dr. John Watson"
+aliases = ["Watson", "Doctor"]
+pronoun = "he"
+description = "Holmes's friend and the story's narrator; warm and steady."
+voice = "bm_daniel"

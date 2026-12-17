@@ -1,8 +1,10 @@
 """Automated review (OUT-2): checks the finished render and lists what needs a human.
 
-Phase 1 checks that the script is verbatim, that the MP3 hits the loudness target
-and stays under the true-peak ceiling, and that each character kept one voice. It
-also lists low-confidence speaker attributions for a person to listen to (FIC-3).
+It checks that the script is verbatim, that the MP3 hits the loudness target and
+stays under the true-peak ceiling, and that each character kept one voice. With
+sound, it also checks that the music and ambience sit well under the speech (SND-4)
+and that every sound has a license on record (SND-6). It lists low-confidence
+speaker attributions for a person to listen to (FIC-3).
 """
 
 from pathlib import Path
@@ -14,11 +16,14 @@ from cinemaudio.casting import Casting
 from cinemaudio.config import MixSection
 from cinemaudio.fiction.adapt import needs_review, verbatim_problems
 from cinemaudio.ingest import SourceChapter
-from cinemaudio.schemas import Script
+from cinemaudio.mix import MixResult
+from cinemaudio.schemas import CueSheet, Script
 from cinemaudio.schemas._base import StrictModel
 
 LOUDNESS_TOLERANCE_LU = 1.0
 PEAK_TOLERANCE_DB = 0.1
+MIN_BACKGROUND_GAP_DB = 15.0
+"""Beds and ambience must sit at least this far under the speech while people talk."""
 
 
 class Check(StrictModel):
@@ -44,9 +49,16 @@ class ReviewReport(StrictModel):
 
 
 def review(
-    script: Script, chapter: SourceChapter, casting: Casting, mp3: Path, settings: MixSection
+    script: Script,
+    chapter: SourceChapter,
+    casting: Casting,
+    mp3: Path,
+    settings: MixSection,
+    *,
+    mix: MixResult | None = None,
+    cue_sheet: CueSheet | None = None,
 ) -> ReviewReport:
-    """Run the Phase 1 checks on a finished render."""
+    """Run every check on a finished render."""
     problems = verbatim_problems(script, chapter)
     loudness = measure(mp3, target_lufs=settings.target_lufs, true_peak_db=settings.true_peak_db)
     checks = [
@@ -59,6 +71,8 @@ def review(
         _peak_check(loudness, settings),
         _voice_check(script, casting),
     ]
+    if cue_sheet is not None and cue_sheet.cues:
+        checks += [_clarity_check(mix), _license_check(cue_sheet)]
     return ReviewReport(
         checks=checks,
         needs_review=needs_review(script),
@@ -90,4 +104,26 @@ def _voice_check(script: Script, casting: Casting) -> Check:
         name="voice consistency",
         passed=not missing,
         detail="one fixed voice per character" if not missing else f"no voice for {missing}",
+    )
+
+
+def _clarity_check(mix: MixResult | None) -> Check:
+    gap = mix.background_under_speech_db if mix else None
+    if gap is None:
+        return Check(name="dialogue clarity", passed=True, detail="no beds or ambience")
+    return Check(
+        name="dialogue clarity",
+        passed=gap >= MIN_BACKGROUND_GAP_DB,
+        detail=f"music and ambience {gap:.1f} dB under speech (need {MIN_BACKGROUND_GAP_DB:.0f})",
+    )
+
+
+def _license_check(cue_sheet: CueSheet) -> Check:
+    missing = [cue.id for cue in cue_sheet.cues if cue.asset is None or not cue.asset.license]
+    return Check(
+        name="sound licenses",
+        passed=not missing,
+        detail=f"{len(cue_sheet.cues)} cues, all licensed"
+        if not missing
+        else f"no license: {missing}",
     )

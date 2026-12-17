@@ -3,8 +3,11 @@
 The graph only decides order; all behavior lives in the stage functions. Fiction and
 nonfiction share every stage except adaptation, which branches on ``state.mode``::
 
-    ingest ─┬─ adapt_fiction ────┬─ cast ─ score ─ render ─ mix ─ review
+    ingest ─┬─ adapt_fiction ────┬─ cast ─ render ─ score ─ mix ─ review
             └─ adapt_nonfiction ─┘
+
+Rendering comes before scoring so the sound director works from real line timings:
+it can put a door knock on the word "knock" rather than guess where it falls.
 """
 
 import itertools
@@ -23,7 +26,7 @@ ADAPT_BY_MODE: dict[Mode, Stage] = {
     Mode.NONFICTION: Stage.ADAPT_NONFICTION,
 }
 
-_SHARED_TAIL = (Stage.CAST, Stage.SCORE, Stage.RENDER, Stage.MIX, Stage.REVIEW)
+_SHARED_TAIL = (Stage.CAST, Stage.RENDER, Stage.SCORE, Stage.MIX, Stage.REVIEW)
 
 
 def route_by_mode(state: ProjectState) -> Stage:

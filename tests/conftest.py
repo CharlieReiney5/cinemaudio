@@ -120,8 +120,15 @@ def project(project_dir: Path) -> Project:
     return Project.load(project_dir)
 
 
+@pytest.fixture(scope="session")
+def sound_cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One cache of synthesized library sounds, shared by every test in the session."""
+    return tmp_path_factory.mktemp("sound-cache")
+
+
 @pytest.fixture(autouse=True)
-def _isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolated_home(tmp_path: Path, sound_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep caches and config written by code under test out of the real home."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    monkeypatch.setenv("CINEMAUDIO_SOUND_CACHE", str(sound_cache))
