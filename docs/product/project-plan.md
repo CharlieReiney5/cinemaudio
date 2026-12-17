@@ -94,6 +94,8 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Dec 11 2026 | Music: royalty-free library first, one generated SFX provider early | Charlie |
 | Dec 11 2026 | Orchestration: keep LangGraph | Charlie |
 | Dec 11 2026 | Name: cinemaudio (no "-agent"); described as an agentic pipeline whose decision stages are tool-using agents | Charlie |
-| Dec 11 2026 | Keys can be pasted in and saved to the OS keychain; env vars still work and win | Proposed, waiting on Charlie |
+| Dec 17 2026 | Keys can be pasted in and saved to the OS keychain; env vars still work and win | Charlie |
+| Dec 17 2026 | License: Apache-2.0; sound cues live only in the cue sheet | Charlie |
+| Dec 17 2026 | Phase 1: rule-based speaker attribution by default, LLM scriptwriter agent opt-in; Kokoro as an optional extra | Proposed in the Phase 1 PR |
 
 Open questions live in [prd.md](prd.md#open-questions).

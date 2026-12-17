@@ -16,10 +16,21 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "keyring>=25.0",
+    "langchain>=1.0",
     "langchain-core>=1.0",
     "langgraph>=1.0",
+    "langgraph-checkpoint-sqlite>=3.0",
     "pydantic>=2.9",
 ]
+
+[project.optional-dependencies]
+# Local, offline text-to-speech (the default voice provider). Adds onnxruntime.
+kokoro = ["kokoro-onnx>=0.6"]
+# Script LLMs for the optional scriptwriter agent: pick the one you have a key for.
+anthropic = ["langchain-anthropic>=1.0"]
+openai = ["langchain-openai>=1.0"]
+ollama = ["langchain-ollama>=1.0"]
 
 [project.scripts]
 cinemaudio = "cinemaudio.cli:main"
@@ -73,6 +84,11 @@ strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# Optional extras: imported lazily, and not installed in CI.
+module = ["kokoro_onnx", "kokoro_onnx.*", "numpy", "numpy.*"]
+ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

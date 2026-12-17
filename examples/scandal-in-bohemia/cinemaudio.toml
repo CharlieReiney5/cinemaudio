@@ -1,0 +1,34 @@
+# The Phase 1 demo: Watson visits Baker Street (A Scandal in Bohemia, chapter I).
+# Run it with `uv run cinemaudio run examples/scandal-in-bohemia`.
+
+[project]
+title = "A Scandal in Bohemia"
+mode = "fiction"
+
+[source]
+path = "../../test-corpus/a-scandal-in-bohemia.txt"
+start = "His manner was not effusive"
+end = "Read it aloud."
+
+[providers]
+script = "rules"   # or "anthropic:claude-sonnet-5-5" for the scriptwriter agent
+voice = "kokoro"   # free, local; needs `uv sync --extra kokoro`
+
+[cast]
+narrator_voice = "bm_george"
+default_voice = "am_michael"
+first_person = "watson"    # the narrator is Watson: "I" in a quote is him
+
+[cast.characters.holmes]
+name = "Sherlock Holmes"
+aliases = ["Holmes", "Mr. Holmes"]
+pronoun = "he"
+description = "Consulting detective; quick, dry, precise."
+voice = "bm_lewis"
+
+[cast.characters.watson]
+name = "Dr. John Watson"
+aliases = ["Watson", "Doctor"]
+pronoun = "he"
+description = "Holmes's friend and the story's narrator; warm and steady."
+voice = "bm_daniel"

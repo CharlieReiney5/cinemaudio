@@ -1,8 +1,12 @@
 """The typed project state that flows through the graph (PIPE-7).
 
 Each stage reads the state and returns a partial update: a dict with only the fields
-it changed. LangGraph merges that update into the state. ``completed`` uses an
-append reducer so each stage adds itself without rewriting the list.
+it changed. LangGraph merges that update into the state and, with a checkpointer,
+saves it after every stage, which is what lets a failed run resume. ``completed``
+uses an append reducer so each stage adds itself without rewriting the list.
+
+State holds small, typed values and paths, never audio or secrets: audio lives in
+the content cache and keys stay in the key store.
 """
 
 import operator
@@ -12,6 +16,11 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cinemaudio.casting import Casting
+from cinemaudio.ingest import SourceText
+from cinemaudio.mix import MixResult
+from cinemaudio.render import RenderedLine
+from cinemaudio.review import ReviewReport
 from cinemaudio.schemas import CueSheet, Mode, Script
 
 
@@ -36,6 +45,11 @@ class ProjectState(BaseModel):
     mode: Mode
     source_path: Path = Field(description="The text being adapted.")
     project_dir: Path = Field(description="Where outputs, caches and traces go.")
+    source: SourceText | None = None
     script: Script | None = None
+    casting: Casting | None = None
     cue_sheet: CueSheet | None = None
+    renders: list[RenderedLine] = Field(default_factory=list)
+    mix: MixResult | None = None
+    review: ReviewReport | None = None
     completed: Annotated[list[Stage], operator.add] = Field(default_factory=list)

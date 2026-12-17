@@ -11,6 +11,7 @@ You need Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 git clone https://github.com/charliereiney5/cinemaudio.git
 cd cinemaudio
 uv sync              # creates .venv with the package and dev tools
+                     # add --extra kokoro for the local voice; install ffmpeg too
 uv run cinemaudio --version
 ```
 
@@ -25,6 +26,9 @@ uv run mypy                  # strict type check
 uv run pytest --cov          # tests, offline, no API keys needed
 ```
 
+Tests that need ffmpeg skip without it; CI sets `CINEMAUDIO_REQUIRE_FFMPEG=1` so they
+fail instead.
+
 If you change a model in `src/cinemaudio/schemas/`, regenerate the published JSON
 Schemas and commit them with your change:
 
@@ -36,10 +40,22 @@ uv run python -m cinemaudio.schemas.export
 
 | Path | What lives there |
 |---|---|
+| `src/cinemaudio/cli.py` | `cinemaudio init`, `run` and `keys` |
+| `src/cinemaudio/config.py` | `cinemaudio.toml`: the project, its sources, providers and cast |
 | `src/cinemaudio/schemas/` | The script and cue sheet formats: the contracts between stages |
-| `src/cinemaudio/pipeline/` | Typed project state, stage functions and the LangGraph graph |
+| `src/cinemaudio/pipeline/` | Typed project state, stages, the LangGraph graph, checkpointed runs |
+| `src/cinemaudio/ingest.py` | Plain-text ingest: Gutenberg cleanup, chapters, scene ranges |
+| `src/cinemaudio/fiction/` | Fiction adapter: quote segmenter, rule attributor, scriptwriter agent |
+| `src/cinemaudio/casting.py` | Fixed cast: one voice per character, checked against the provider |
+| `src/cinemaudio/render.py`, `mix.py` | Line-by-line TTS with caching; join, master and encode |
+| `src/cinemaudio/audio.py` | PCM clips and the ffmpeg calls (loudness, limiting, MP3) |
+| `src/cinemaudio/review.py` | Exit checks: verbatim text, loudness, true peak, voices |
+| `src/cinemaudio/providers/` | Provider interfaces, registry, Kokoro, fake voice, LangChain LLMs |
+| `src/cinemaudio/keys.py` | API keys: env, `.env`, OS keychain, owner-only file; redaction |
+| `src/cinemaudio/cache.py` | Content-hash cache with atomic writes |
 | `src/cinemaudio/agents/` | The shared agent loop and decision traces |
-| `src/cinemaudio/testing/` | Fakes for tests, such as a scripted chat model |
+| `src/cinemaudio/testing/` | Fakes for tests: scripted chat model, in-memory keychain |
+| `examples/` | Ready-to-run projects |
 | `docs/schemas/` | Generated JSON Schemas for the on-disk formats |
 
 A few house rules, taken from the [PRD](docs/product/prd.md):

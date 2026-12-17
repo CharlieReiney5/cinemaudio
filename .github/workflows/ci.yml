@@ -39,6 +39,10 @@ jobs:
         with:
           enable-cache: true
           python-version: ${{ matrix.python }}
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv sync --locked
       - run: uv run pytest --cov
+        env:
+          CINEMAUDIO_REQUIRE_FFMPEG: "1"  # fail, don't skip, if ffmpeg is missing
       - run: uv run cinemaudio --version
