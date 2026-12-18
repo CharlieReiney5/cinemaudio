@@ -2,11 +2,12 @@
 
 LangGraph saves the state to SQLite after every stage. A run that fails leaves its
 thread with stages still to go, so the next ``cinemaudio run`` resumes that thread
-from the failed stage instead of starting over. A finished thread, a changed config,
-or ``fresh=True`` starts a new one. Expensive work (the script, each spoken line,
+from the failed stage instead of starting over. A finished thread, a changed config
+or source text, or ``fresh=True`` starts a new one. Expensive work (the script, each spoken line,
 the mix) is also content-cached, so even a fresh run only redoes what changed.
 """
 
+import hashlib
 import json
 import sqlite3
 import uuid
@@ -86,7 +87,7 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
     """Run (or resume) the pipeline for ``ctx.project``."""
     project = ctx.project
     pointer = project.state_dir / POINTER
-    config_key = content_key(project.config)
+    config_key = _run_key(ctx)
     initial = ProjectState(
         mode=project.config.project.mode,
         source_path=project.source_path,
@@ -107,6 +108,19 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
         graph.invoke(None if resumed else initial, config)
         values = graph.get_state(config).values
     return RunOutcome(ProjectState.model_validate(values), thread_id, resumed)
+
+
+def _run_key(ctx: RunContext) -> str:
+    """Identify what a run was made from: the config and the source text's bytes.
+
+    Earlier stages' outputs live in the checkpoint, so a run made from an older
+    source must not be resumed: its script would be stale.
+    """
+    try:
+        source = hashlib.sha256(ctx.project.source_path.read_bytes()).hexdigest()
+    except OSError:
+        source = None  # the ingest stage reports a missing file clearly
+    return content_key(ctx.project.config, source)
 
 
 def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:
