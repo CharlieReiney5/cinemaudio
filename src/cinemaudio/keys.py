@@ -110,7 +110,9 @@ def parse_dotenv(text: str) -> dict[str, str]:
 class KeyStore:
     """Find, save and remove API keys, and scrub them from text."""
 
-    environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    # repr=False: the environment holds every *_API_KEY, and a store's repr can end up
+    # in a traceback or log through any object that holds it (PRV-9).
+    environ: Mapping[str, str] = field(default_factory=lambda: os.environ, repr=False)
     dotenv_path: Path | None = field(default_factory=lambda: Path(".env"))
     keyring: KeyringLike | None = field(default_factory=system_keyring)
     credentials_path: Path = field(default_factory=default_credentials_path)

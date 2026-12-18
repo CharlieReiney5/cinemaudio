@@ -114,3 +114,17 @@ def test_providers_lists_known_and_saved(keys: KeyStore) -> None:
     keys.keyring = None
     keys.set("custom-tts", "k")
     assert keys.providers() == ["anthropic", "custom-tts", "elevenlabs", "openai"]
+
+
+def test_repr_never_shows_environment_keys(tmp_path: Path) -> None:
+    """PRV-9: a store (or a run context holding one) in a traceback or log hides env keys."""
+    secret = "sk-env-SECRET-0123456789"
+    store = KeyStore(
+        environ={"OPENAI_API_KEY": secret},
+        dotenv_path=None,
+        keyring=None,
+        credentials_path=tmp_path / "c.toml",
+    )
+    assert store.get("openai") == secret
+    assert secret not in repr(store)
+    assert secret not in str(store)
