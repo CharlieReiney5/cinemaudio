@@ -3,8 +3,9 @@
 LangGraph saves the state to SQLite after every stage. A run that fails leaves its
 thread with stages still to go, so the next ``cinemaudio run`` resumes that thread
 from the failed stage instead of starting over. A finished thread, a changed config
-or source text, or ``fresh=True`` starts a new one. Expensive work (the script, each spoken line,
-the mix) is also content-cached, so even a fresh run only redoes what changed.
+or source text, or ``fresh=True`` starts a new one. Expensive work (the script, each
+spoken line, the mix) is also content-cached, so even a fresh run only redoes what
+changed.
 """
 
 import hashlib
@@ -124,7 +125,7 @@ def _run_key(ctx: RunContext) -> str:
 
 
 def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:
-    """Return the last run's thread if it stopped partway and the config hasn't changed."""
+    """Return the last run's thread if it stopped partway and its run key still matches."""
     if not pointer.exists():
         return None
     try:
