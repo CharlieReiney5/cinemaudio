@@ -109,6 +109,29 @@ def test_reply_without_tool_call_gets_one_nudge() -> None:
     assert SUBMIT_DECISION in str(nudge.content)
 
 
+def test_a_nudge_does_not_use_up_the_decision_retry() -> None:
+    """AGT-2: an invalid decision always gets its error back once, even after a nudge."""
+    model = ScriptedChatModel(
+        replies=[
+            says("Let me decide."),
+            tool_call(SUBMIT_DECISION, character="holmes", voice_id="bm_george"),
+            tool_call(SUBMIT_DECISION, **GOOD_PICK),
+        ]
+    )
+    result = run_agent(CASTING, model, "Cast Holmes.")
+
+    assert result.decision == VoicePick(**GOOD_PICK)
+    feedback = model.calls[2][-1]
+    assert isinstance(feedback, ToolMessage)
+    assert feedback.status == "error"
+
+
+def test_second_reply_without_tool_call_fails_clearly() -> None:
+    model = ScriptedChatModel(replies=[says("Hmm."), says("Still thinking.")])
+    with pytest.raises(AgentDecisionError, match="replied without a tool call"):
+        run_agent(CASTING, model, "Cast Holmes.")
+
+
 def test_step_limit() -> None:
     model = ScriptedChatModel(replies=[tool_call("list_voices", style="warm")] * 4)
     with pytest.raises(AgentStepLimitError, match="within 4 steps"):
