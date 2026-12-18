@@ -118,7 +118,14 @@ def ingest_txt(path: Path, *, start: str | None = None, end: str | None = None) 
         data = path.read_bytes()
     except OSError as exc:
         raise IngestError(f"can't read {path}: {exc.strerror}") from exc
-    paragraphs = select(split_paragraphs(data.decode("utf-8-sig")), start, end)
+    try:
+        raw = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise IngestError(
+            f"{path} isn't UTF-8 text (found byte 0x{exc.object[exc.start]:02x}); "
+            "save it as UTF-8 and try again"
+        ) from exc
+    paragraphs = select(split_paragraphs(raw), start, end)
     return SourceText(
         path=path.name,
         sha256=hashlib.sha256(data).hexdigest(),

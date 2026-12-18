@@ -60,3 +60,11 @@ def test_ingest_the_scene(scandal_path: Path) -> None:
 def test_ingest_missing_file(tmp_path: Path) -> None:
     with pytest.raises(IngestError, match="can't read"):
         ingest_txt(tmp_path / "nope.txt")
+
+
+def test_ingest_non_utf8_file_is_a_clear_error(tmp_path: Path) -> None:
+    """A Windows-1252 file is a user error the CLI reports, not a traceback."""
+    path = tmp_path / "story.txt"
+    path.write_bytes("\u201cCaf\u00e9,\u201d said he.".encode("cp1252"))
+    with pytest.raises(IngestError, match=r"story\.txt isn't UTF-8 text \(found byte 0x93\)"):
+        ingest_txt(path)
