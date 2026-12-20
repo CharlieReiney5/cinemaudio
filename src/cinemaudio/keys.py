@@ -14,7 +14,7 @@ remembered so :meth:`KeyStore.redact` can scrub it from error messages.
 
 import os
 import re
-import stat
+import tempfile
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -110,7 +110,9 @@ def parse_dotenv(text: str) -> dict[str, str]:
 class KeyStore:
     """Find, save and remove API keys, and scrub them from text."""
 
-    environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    # repr=False: the environment holds every *_API_KEY, and a store's repr can end up
+    # in a traceback or log through any object that holds it (PRV-9).
+    environ: Mapping[str, str] = field(default_factory=lambda: os.environ, repr=False)
     dotenv_path: Path | None = field(default_factory=lambda: Path(".env"))
     keyring: KeyringLike | None = field(default_factory=system_keyring)
     credentials_path: Path = field(default_factory=default_credentials_path)
@@ -231,11 +233,17 @@ class KeyStore:
         lines = ["# cinemaudio API keys. Keep this file private (mode 600).", "[keys]"]
         # A JSON string is a valid TOML basic string, escapes included.
         lines += [f"{name} = {to_json(value).decode()}" for name, value in sorted(keys.items())]
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-        fd = os.open(path, flags, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(lines) + "\n")
-        path.chmod(stat.S_IRUSR | stat.S_IWUSR)  # tighten a file that existed already
+        # mkstemp creates the file owner-only (0600) before a byte is written, and the
+        # rename swaps it in whole: a key never sits in a looser file that existed
+        # already, and a failed write leaves the saved keys as they were.
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines) + "\n")
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
     def _remove_from_file(self, provider: str) -> bool:
         keys = self._read_file()

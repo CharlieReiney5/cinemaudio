@@ -9,7 +9,8 @@ the same bounded loop:
 2. Run each tool call and send the result back, recording it in the trace.
 3. When it calls ``submit_decision``, validate the arguments against the decision
    model. If they're invalid, send the validation error back once; a second invalid
-   decision fails the run.
+   decision fails the run. A reply with no tool call gets one nudge of its own, so
+   it never uses up the decision's retry.
 4. Stop with an error if it hasn't decided within ``max_steps`` model turns.
 
 Agents change nothing directly: tools return values, and the decision is returned to
@@ -37,6 +38,7 @@ from cinemaudio.agents.trace import DecisionTrace, TraceStep
 SUBMIT_DECISION = "submit_decision"
 DEFAULT_MAX_STEPS = 8
 DECISION_RETRIES = 1
+NUDGES = 1
 
 
 class AgentError(RuntimeError):
@@ -94,7 +96,7 @@ def run_agent[D: BaseModel](spec: AgentSpec[D], model: BaseChatModel, task: str)
         HumanMessage(task),
     ]
     trace = DecisionTrace(agent=spec.name)
-    retries_left = DECISION_RETRIES
+    retries_left, nudges_left = DECISION_RETRIES, NUDGES
 
     for step in range(1, spec.max_steps + 1):
         reply = bound.invoke(messages)
@@ -102,7 +104,7 @@ def run_agent[D: BaseModel](spec: AgentSpec[D], model: BaseChatModel, task: str)
         reason = str(reply.text)
 
         if not reply.tool_calls:
-            retries_left = _spend_retry(retries_left, spec.name, "replied without a tool call")
+            nudges_left = _spend_retry(nudges_left, spec.name, "replied without a tool call")
             messages.append(HumanMessage(f"Call a tool, or call `{SUBMIT_DECISION}` to finish."))
             continue
 

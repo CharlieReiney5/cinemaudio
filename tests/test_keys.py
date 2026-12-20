@@ -1,5 +1,8 @@
+import os
 import stat
+from io import TextIOWrapper
 from pathlib import Path
+from typing import IO, Any
 
 import pytest
 
@@ -114,3 +117,63 @@ def test_providers_lists_known_and_saved(keys: KeyStore) -> None:
     keys.keyring = None
     keys.set("custom-tts", "k")
     assert keys.providers() == ["anthropic", "custom-tts", "elevenlabs", "openai"]
+
+
+def test_repr_never_shows_environment_keys(tmp_path: Path) -> None:
+    """PRV-9: a store (or a run context holding one) in a traceback or log hides env keys."""
+    secret = "sk-env-SECRET-0123456789"
+    store = KeyStore(
+        environ={"OPENAI_API_KEY": secret},
+        dotenv_path=None,
+        keyring=None,
+        credentials_path=tmp_path / "c.toml",
+    )
+    assert store.get("openai") == secret
+    assert secret not in repr(store)
+    assert secret not in str(store)
+
+
+def test_key_file_is_never_world_readable_while_written(
+    keys: KeyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A loose, pre-existing file must not hold the new key even for a moment (PRV-4)."""
+    keys.keyring = None
+    keys.credentials_path.parent.mkdir(parents=True)
+    keys.credentials_path.write_text("[keys]\n")
+    keys.credentials_path.chmod(0o644)
+    modes: list[int] = []
+    real_fdopen = os.fdopen
+
+    def spy(fd: int, mode: str, encoding: str) -> IO[Any]:
+        modes.append(stat.S_IMODE(os.fstat(fd).st_mode))
+        return real_fdopen(fd, mode, encoding=encoding)
+
+    monkeypatch.setattr(os, "fdopen", spy)
+    keys.set("openai", "sk-1")
+    assert modes == [0o600]
+    assert stat.S_IMODE(keys.credentials_path.stat().st_mode) == 0o600
+
+
+def test_failed_key_file_write_keeps_the_saved_keys(
+    keys: KeyStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys.keyring = None
+    keys.set("openai", "sk-1")
+    real_fdopen = os.fdopen
+
+    class DiskFull(OSError):
+        pass
+
+    class FullDisk(TextIOWrapper):
+        def write(self, _: str) -> int:
+            raise DiskFull("no space left")
+
+    def failing(fd: int, mode: str, encoding: str) -> TextIOWrapper:
+        return FullDisk(real_fdopen(fd, mode.replace("w", "wb")), encoding=encoding)
+
+    monkeypatch.setattr(os, "fdopen", failing)
+    with pytest.raises(DiskFull):
+        keys.set("anthropic", "sk-2")
+    monkeypatch.undo()
+    assert keys.get("openai") == "sk-1"
+    assert [p.name for p in keys.credentials_path.parent.iterdir()] == ["credentials.toml"]
