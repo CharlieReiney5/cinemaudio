@@ -38,7 +38,7 @@ from cinemaudio.sound.timeline import Span, Timeline
 
 type Samples = NDArray[np.float32]
 
-MIXER_VERSION = "1"
+MIXER_VERSION = "2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,8 +53,8 @@ class Level:
 
 
 LEVELS: dict[CueType, Level] = {
-    CueType.MUSIC_BED: Level(-13.0, 9.0, 2500, 3000, loops=True),
-    CueType.AMBIENCE: Level(-17.0, 6.0, 1500, 2000, loops=True),
+    CueType.MUSIC_BED: Level(-11.5, 5.0, 2500, 3000, loops=True),
+    CueType.AMBIENCE: Level(-18.0, 8.0, 1500, 2000, loops=True),
     CueType.SFX: Level(-6.0, 6.0, 5, 300, loops=False),
     CueType.STINGER: Level(-8.0, 6.0, 5, 500, loops=False),
 }

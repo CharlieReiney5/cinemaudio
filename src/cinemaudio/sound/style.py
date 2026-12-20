@@ -45,5 +45,5 @@ STYLES: dict[StyleName, Style] = {
     StyleName.OFF: Style(StyleName.OFF, False, False, False, 0, 0.0),
     StyleName.SUBTLE: Style(StyleName.SUBTLE, True, True, False, 2, -4.0),
     StyleName.BALANCED: Style(StyleName.BALANCED, True, True, True, 4, 0.0),
-    StyleName.CINEMATIC: Style(StyleName.CINEMATIC, True, True, True, 8, 2.0),
+    StyleName.CINEMATIC: Style(StyleName.CINEMATIC, True, True, True, 8, 1.0),
 }

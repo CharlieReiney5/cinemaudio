@@ -52,8 +52,9 @@ The signature feature.
 ### Phase 4: Bring your own keys
 - Paid adapters: one script LLM, one voice provider, one music or SFX generator (PRV-3).
 - Capability declarations (PRV-5), cost estimate and budget cap (PRV-6). Key entry already exists from Phase 1.
+- Expressive delivery (FIC-5, FIC-6), from Charlie's Phase 2 listening notes: lines that are shouted, cried or exclaimed sound that way, and crowd lines sound like a crowd. Group speech tags ("cried several voices", "the whole crowd... joined in a general shriek") go to a crowd speaker instead of a named character, which fixes the Phase 2 demo where both "Fire!" lines went to Irene's voice. Required on ElevenLabs and any mid-tier paid voice provider. On free Kokoro it is still pursued (speed and punctuation, gain and saturation, layering several voices for a crowd), and falls back to normal delivery only for what proves not feasible.
 
-**Exit check:** the Phase 2 scene and Phase 3 chapter render on both the free stack and a paid stack by changing config only (M3); costs print before and after (M5).
+**Exit check:** the Phase 2 scene and Phase 3 chapter render on both the free stack and a paid stack by changing config only (M3); costs print before and after (M5). The "Fire!" lines in the Briony Lodge example sound shouted on the paid stack, and the crowd's sounds like a crowd.
 
 ### Phase 5: Make it a real open-source project
 - README quick start, demo reel, architecture diagram, contributor guide.
@@ -65,7 +66,7 @@ The signature feature.
 
 ### Phase 6: Depth (pick by interest)
 Parked until Phases 2 and 3 are demoed. Pick any, in any order:
-- Leitmotifs and recurring themes (SND-3), restraint dial (SND-5).
+- Leitmotifs and recurring themes (SND-3). (The restraint dial, SND-5, landed early in Phase 2 as the sound style setting.)
 - More nonfiction formats: Lecture + Student, two-host conversation (NF-1), learning aids (NF-5).
 - Tables, equations and figures read aloud well (NF-4).
 - PDF and DOCX ingest, more providers, a small preview web page.
@@ -102,7 +103,9 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Dec 17 2026 | Phase 2: the starter library is synthesized in code (numpy) and released CC0, so it ships with the repo and needs no downloads; real recordings can be added by manifest | Proposed in the Phase 2 PR |
 | Dec 17 2026 | Phase 2: the score stage runs after render, so cues are placed against real line timings | Proposed in the Phase 2 PR |
 | Dec 17 2026 | Phase 2: rule-based sound director by default, LLM sound director agent opt-in (same split as the scriptwriter) | Proposed in the Phase 2 PR |
-| Dec 17 2026 | Phase 2: one style dial (off, subtle, balanced, cinematic) sets how much sound there is; a hand-edited cue sheet always wins | Proposed in the Phase 2 PR |
+| Dec 17 2026 | Phase 2: one style dial (off, subtle, balanced, cinematic) sets how much sound there is; a hand-edited cue sheet always wins. This is the restraint dial (SND-5) from Phase 6, built early because the sound director needs it | Proposed in the Phase 2 PR |
+| Dec 20 2026 | After listening to the Phase 2 demos: a music bed plays under the dialogue for most of each scene, about 16 dB below speech rather than 25, and the same spot effect never plays twice within 90 seconds (in PR #4) | Charlie |
+| Dec 20 2026 | Shouted, exclaimed and crowd lines (FIC-5, FIC-6) go in Phase 4: required for ElevenLabs and mid-tier paid voices; pursued on free Kokoro, with normal delivery only where it proves not feasible | Charlie |
 | Dec 17 2026 | Phase 2: ElevenLabs sound effects is the first generated-SFX adapter, opt-in and key-gated; nothing in CI calls it | Proposed in the Phase 2 PR |
 
 Open questions live in [prd.md](prd.md#open-questions).

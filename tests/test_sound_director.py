@@ -12,7 +12,12 @@ from cinemaudio.fiction.segment import segment_chapter
 from cinemaudio.ingest import SourceChapter, build_chapter
 from cinemaudio.schemas import Anchor, Cue, CueType, GenerateRequest, LibraryRequest, Script
 from cinemaudio.sound.agent import SoundDirectorAgent, describe_scene
-from cinemaudio.sound.director import RulesDirector, mood_scores
+from cinemaudio.sound.director import (
+    SFX_REPEAT_GAP_MS,
+    RulesDirector,
+    mood_scores,
+    repeated_effects,
+)
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import STYLES, StyleName
 from cinemaudio.sound.timeline import SCENE_END_RING_MS, Timeline
@@ -156,12 +161,60 @@ def test_turn_to_danger_gets_a_stinger_and_spot_effects(turning_scene: Script) -
     assert stings == ["sting_suspense", "sting_transition"]
     sfx = [c.request.query for c in cues if c.type is CueType.SFX]  # type: ignore[union-attr]
     assert "sfx_crowd_shout" in sfx
-    assert sfx.count("sfx_door_knock") == 1  # the second knock is inside the cooldown
+    assert sfx.count("sfx_door_knock") == 1  # the second knock is too soon after the first
+    assert sfx.count("sfx_crowd_shout") == 1  # seven shouting lines, one shout effect
     ambience = [c.request.query for c in cues if c.type is CueType.AMBIENCE]  # type: ignore[union-attr]
     assert ambience[0] == "amb_fireplace"
 
     subtle_sfx = [c for c in score(turning_scene, StyleName.SUBTLE) if c.type is CueType.SFX]
-    assert len(subtle_sfx) < len(sfx)
+    assert len(subtle_sfx) <= len(sfx)
+
+
+def test_the_same_effect_never_repeats_quickly(baker_street: Script) -> None:
+    timeline = timeline_for(baker_street)
+    first = next(baker_street.lines()).id
+
+    def knock(cue_id: str, at_ms: int, request: LibraryRequest | GenerateRequest) -> Cue:
+        return Cue(
+            id=cue_id,
+            type=CueType.SFX,
+            anchor=Anchor(line_id=first, offset_ms=at_ms),
+            duration_ms=2000,
+            intensity=0.7,
+            request=request,
+        )
+
+    library = LibraryRequest(query="sfx_door_knock")
+    soon, later = SFX_REPEAT_GAP_MS - 1000, SFX_REPEAT_GAP_MS + 1000
+    assert repeated_effects([knock("a", 0, library), knock("b", soon, library)], timeline) == [
+        f"b repeats sfx_door_knock {soon // 1000} s after a "
+        f"(keep the same effect {SFX_REPEAT_GAP_MS // 1000} s apart)"
+    ]
+    assert repeated_effects([knock("a", 0, library), knock("b", later, library)], timeline) == []
+    generated = GenerateRequest(prompt="a knock")  # a fresh sound each time
+    assert repeated_effects([knock("a", 0, generated), knock("b", soon, generated)], timeline) == []
+
+
+def test_agent_cannot_repeat_an_effect(baker_street: Script) -> None:
+    lines = [line.id for line in baker_street.lines()]
+    model = ScriptedChatModel(
+        replies=[
+            tool_call("place_cue", type="sfx", line_id=lines[1], sound="sfx_door_knock"),
+            tool_call("place_cue", type="sfx", line_id=lines[2], sound="sfx_door_knock"),
+            tool_call(SUBMIT_DECISION, summary="Two knocks."),
+            tool_call("remove_cue", cue_id="ch01-sc01-ai02"),
+            tool_call(SUBMIT_DECISION, summary="One knock."),
+        ]
+    )
+    result = agent(model).score(
+        baker_street, timeline_for(baker_street), Library(), STYLES[StyleName.CINEMATIC]
+    )
+    errors = [step.result for step in result.trace.steps if step.error]
+    assert any("ai02 repeats sfx_door_knock" in e for e in errors)
+    knocks = [
+        c.id for c in result.cue_sheet.cues if c.request == LibraryRequest(query="sfx_door_knock")
+    ]
+    assert knocks == ["ch01-sc01-ai01"]
 
 
 def test_mood_words() -> None:

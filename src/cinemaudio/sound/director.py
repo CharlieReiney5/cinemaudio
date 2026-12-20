@@ -40,7 +40,7 @@ from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import Style
 from cinemaudio.sound.timeline import Timeline
 
-RULES_VERSION = "1"
+RULES_VERSION = "2"
 MOOD_WINDOW = 4
 """Lines on each side of a line that count toward its smoothed mood."""
 MOOD_MARGIN = 2
@@ -48,13 +48,16 @@ MOOD_MARGIN = 2
 MIN_BED_MS = 25_000
 MIN_SETTING_MS = 20_000
 BED_CROSSFADE_MS = 3_000
-SFX_COOLDOWN_MS = 12_000
-"""The same effect twice within this is one too many."""
+BED_INTENSITY = 0.8
+"""Beds run under the whole scene, so they sit high enough to hear under speech."""
+TENSE_BED_INTENSITY = 0.9
+SFX_REPEAT_GAP_MS = 90_000
+"""Least time before the same effect plays again. The library is small, so a sound
+heard twice in quick succession stands out as a repeat rather than a new event."""
 SFX_MIN_GAP_MS = 2_000
 """Two effects closer than this blur into each other."""
 SFX_WINDOW_MS = 60_000
 """The style's effects-per-minute budget is counted over any window this long."""
-"""Least time before the same effect plays again."""
 DEFAULT_MOOD = "warm"
 
 
@@ -118,7 +121,10 @@ SPOT_RULES: tuple[SpotRule, ...] = (
     SpotRule("sfx_carriage_wheels", _words(r"rumble of wheels", r"sound of wheels", r"landau")),
     SpotRule("sfx_scuffle", _words(r"quarrel", r"blows", r"scuffle", r"brawl", r"sticks")),
     SpotRule("sfx_crowd_shout", _words(r"shriek", r"shout", r"general cry", r"yell")),
-    SpotRule("sfx_smoke_rocket", _words(r"rocket", r"thick clouds of smoke")),
+    SpotRule(
+        "sfx_smoke_rocket",
+        _words(r"(?:tossed|threw|flung|fired|let off) (?:my |the |a )?rocket", r"clouds of smoke"),
+    ),
     SpotRule("sfx_paper_rustle", _words(r"note-?paper", r"envelope", r"sheet of"), intensity=0.6),
     SpotRule("sfx_clock_chime", _words(r"clock struck", r"chimed", r"struck the hour")),
 )
@@ -221,7 +227,7 @@ class RulesDirector:
                 type=CueType.MUSIC_BED,
                 anchor=Anchor(line_id=line.id, offset_ms=offset),
                 duration_ms=duration,
-                intensity=0.8 if mood == "tense" else 0.65,
+                intensity=TENSE_BED_INTENSITY if mood == "tense" else BED_INTENSITY,
                 mood=[mood],
                 request=LibraryRequest(query=match[0].entry.id),
             )
@@ -278,7 +284,7 @@ class RulesDirector:
                 recent = at - last_by_sound.get(rule.sound, -float("inf"))
                 in_window = sum(1 for t in placed if at - t < SFX_WINDOW_MS)
                 too_close = bool(placed) and at - placed[-1] < SFX_MIN_GAP_MS
-                if too_close or in_window >= budget or recent < SFX_COOLDOWN_MS:
+                if too_close or in_window >= budget or recent < SFX_REPEAT_GAP_MS:
                     continue
                 count += 1
                 cue = Cue(
@@ -310,6 +316,27 @@ class RulesDirector:
 
 
 # ------------------------------------------------------------------ analysis
+
+
+def repeated_effects(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Library effects that play again within :data:`SFX_REPEAT_GAP_MS`, as messages."""
+    last: dict[str, tuple[float, str]] = {}
+    problems = []
+    timed = sorted(
+        (timeline.lines[c.anchor.line_id].start_ms + c.anchor.offset_ms, c.id, c.request.query)
+        for c in cues
+        if c.type is CueType.SFX and isinstance(c.request, LibraryRequest)
+    )
+    for at, cue_id, sound in timed:
+        if sound in last and at - last[sound][0] < SFX_REPEAT_GAP_MS:
+            gap = (at - last[sound][0]) / 1000
+            problems.append(
+                f"{cue_id} repeats {sound} {gap:.0f} s after {last[sound][1]} "
+                f"(keep the same effect {SFX_REPEAT_GAP_MS // 1000} s apart)"
+            )
+        else:
+            last[sound] = (at, cue_id)
+    return problems
 
 
 def mood_scores(text: str) -> dict[str, list[str]]:

@@ -32,7 +32,7 @@ from cinemaudio.schemas import (
 )
 from cinemaudio.schemas._base import StrictModel, Tag
 from cinemaudio.sound.assets import generator_kind
-from cinemaudio.sound.director import RulesDirector, ScoreResult
+from cinemaudio.sound.director import RulesDirector, ScoreResult, repeated_effects
 from cinemaudio.sound.library import Library, LibraryError
 from cinemaudio.sound.style import Style
 from cinemaudio.sound.timeline import Timeline
@@ -46,11 +46,13 @@ You get the scene's lines with their start times, the library's sounds, and a dr
 cue list from a rule-based pass. Keep what works, then fix what doesn't with your
 tools: move a cue to the word that causes the sound (`at_text`), swap a sound for a
 better one (`search_library`), remove cues that don't fit, and add any the rules
-missed. Beds and ambience usually run to the end of the scene (`until_scene_end`).
+missed. Keep a music bed under the dialogue for most of the scene; beds and ambience
+usually run to the end of the scene (`until_scene_end`). The library is small, so
+never use the same spot effect twice within 90 seconds.
 Then submit a one-sentence summary of your sound design for the scene.
 """
 
-VERSION = "1"
+VERSION = "2"
 ONE_SHOT_MS = 15_000
 
 
@@ -232,6 +234,8 @@ class SoundDirectorAgent:
                         f"{sfx} spot effects is more than the {style.name.value} style allows "
                         f"for this scene ({sfx_limit}); remove some first"
                     )
+                if repeats := repeated_effects(list(cues.values()), timeline):
+                    raise ValueError("; ".join(repeats))
                 return self
 
         spec = AgentSpec(

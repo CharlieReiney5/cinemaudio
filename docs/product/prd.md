@@ -80,7 +80,7 @@ cinemaudio is an agentic pipeline: the graph is fixed, but each decision-making 
 | SND-1 | A **sound director** agent (see 5.2) reads the script and places cues on it: music beds per scene, transition stingers, ambience (rain, crowd, room tone) and spot SFX (door, footsteps, gunshot) tied to specific lines. | P0 |
 | SND-2 | Cue sheet format: each cue has type, anchor (line id and offset), duration or "until scene end", intensity, mood tags and a prompt or library query. It lives next to the script and is human-editable. | P0 |
 | SND-3 | **Musical consistency:** recurring themes (a motif per character, place or idea) are declared once and reused, the way a film score reuses leitmotifs. | P1 |
-| SND-4 | **Mixing rules in code:** dialogue always wins. Music ducks under speech (target about -18 to -20 dB below dialogue), crossfades at scene breaks, SFX timed to the word, final loudness -16 LUFS integrated, true peak below -1 dBTP. | P0 |
+| SND-4 | **Mixing rules in code:** dialogue always wins. Music ducks under speech (target about -16 dB below dialogue, and at least 15 dB; Charlie's Phase 2 listening found -25 dB too quiet to hear), crossfades at scene breaks, SFX timed to the word, final loudness -16 LUFS integrated, true peak below -1 dBTP. | P0 |
 | SND-5 | **Restraint dial:** a project setting from `subtle` (audiobook with light underscore) to `cinematic` (radio-drama density). | P1 |
 | SND-6 | Every asset keeps its source and license metadata; `cinemaudio credits` prints an attribution file. | P0 |
 | SND-7 | Nonfiction sound design: intro and outro music, section bumpers, gentle beds under recaps, no busy SFX under dense explanation. | P1 |
@@ -104,6 +104,8 @@ cinemaudio is an agentic pipeline: the graph is fixed, but each decision-making 
 | FIC-2 | Verbatim mode (every word of the source, in order) with a mechanical alignment check. | P0 |
 | FIC-3 | Low-confidence attributions are flagged for review rather than guessed silently. | P1 |
 | FIC-4 | Fixed character-to-voice map per project; the same voice everywhere. | P0 |
+| FIC-5 | **Expressive delivery:** each line carries a delivery (normal, raised, shouted) from its speech tag and punctuation ("shouted", "cried", "a shriek of", a one-word "Fire!"). Voice adapters render it with what the provider offers: emotion or style controls on ElevenLabs and mid-tier paid voices (required there), and speed, punctuation, gain and light saturation on Kokoro, falling back to normal delivery only where that proves not feasible. | P1 |
+| FIC-6 | **Group speakers:** quotes tagged to a group ("cried several voices", "the crowd joined in") go to a built-in crowd speaker, rendered by layering several voices with small offsets; unnamed single speakers ("said a woman") get a minor voice, never a main character's. | P1 |
 
 ### 5.6 Providers and bring-your-own-key
 
