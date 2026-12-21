@@ -27,3 +27,15 @@ def test_cache_round_trip(tmp_path: Path) -> None:
     path = cache.save_model("cast", "k1", holmes)
     assert path.parent.name == "cast"
     assert cache.load_model("cast", "k1", Character) == holmes
+
+
+def test_an_entry_that_no_longer_validates_is_a_miss(tmp_path: Path) -> None:
+    cache = ContentCache(tmp_path)
+    path = cache.save_model("cast", "k1", Character(id="holmes", name="Sherlock Holmes"))
+    path.write_text('{"id": "holmes", "name": "Holmes", "retired_field": 1}')
+    assert cache.load_model("cast", "k1", Character) is None
+    path.write_bytes(b'{"id": "holm')  # cut short
+    assert cache.load_model("cast", "k1", Character) is None
+    holmes = Character(id="holmes", name="Sherlock Holmes")
+    cache.save_model("cast", "k1", holmes)
+    assert cache.load_model("cast", "k1", Character) == holmes
