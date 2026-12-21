@@ -35,6 +35,25 @@ def tool_call(name: str, text: str = "", /, **args: Any) -> AIMessage:
     )
 
 
+def malformed_call(name: str, raw_args: str, text: str = "") -> AIMessage:
+    """Build a reply whose call to ``name`` has arguments that aren't valid JSON.
+
+    Real models do this now and then; LangChain reports it in ``invalid_tool_calls``.
+    """
+    return AIMessage(
+        content=text,
+        invalid_tool_calls=[
+            {
+                "name": name,
+                "args": raw_args,
+                "id": f"call_{next(_call_ids)}",
+                "error": f"Function {name} arguments are not valid JSON",
+                "type": "invalid_tool_call",
+            }
+        ],
+    )
+
+
 def says(text: str) -> AIMessage:
     """Build a model reply with text and no tool call."""
     return AIMessage(content=text)
