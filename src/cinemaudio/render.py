@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from cinemaudio.audio import read_wav, write_wav
+from cinemaudio.audio import wav_duration_ms, write_wav
 from cinemaudio.cache import ContentCache, content_key
 from cinemaudio.casting import Casting
 from cinemaudio.providers import VoiceProvider
@@ -59,8 +59,8 @@ def render_script(
         key = render_key(voice, voice_id, line.text, speed)
         path = cache.path("render", key, ".wav")
         reused = path.exists()
-        if reused:
-            duration = read_wav(path).duration_ms
+        if reused:  # only the header: a cached book shouldn't be read twice to resume
+            duration = wav_duration_ms(path)
         else:
             clip = voice.synthesize(line.text, voice_id, speed=speed)
             tmp = path.with_name(f".{path.name}.tmp")
