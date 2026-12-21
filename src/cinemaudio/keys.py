@@ -53,6 +53,10 @@ class MissingKeyError(LookupError):
     """A provider needs a key and none was found anywhere."""
 
 
+class KeyInputError(ValueError):
+    """A provider name or key the user typed can't be used."""
+
+
 @dataclass(frozen=True, slots=True)
 class KeyInfo:
     """Where a provider's key comes from. Never holds the key itself."""
@@ -166,7 +170,7 @@ class KeyStore:
         """Save ``key`` in the keychain, or in the owner-only file if there's none."""
         provider, key = _check_name(provider), key.strip()
         if not key:
-            raise ValueError("the key is empty")
+            raise KeyInputError("the key is empty")
         if self.keyring is not None:
             try:
                 self.keyring.set_password(SERVICE, provider, key)
@@ -255,7 +259,7 @@ class KeyStore:
 
 def _check_name(provider: str) -> str:
     if not _NAME.match(provider):
-        raise ValueError(
+        raise KeyInputError(
             f"invalid provider name {provider!r}: use lowercase letters, digits, - or _"
         )
     return provider
