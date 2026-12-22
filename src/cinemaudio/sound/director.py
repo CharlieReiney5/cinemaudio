@@ -38,9 +38,9 @@ from cinemaudio.schemas import (
 )
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import Style
-from cinemaudio.sound.timeline import Timeline
+from cinemaudio.sound.timeline import SPOT_EFFECT_MS, Timeline
 
-RULES_VERSION = "2"
+RULES_VERSION = "3"
 MOOD_WINDOW = 4
 """Lines on each side of a line that count toward its smoothed mood."""
 MOOD_MARGIN = 2
@@ -158,6 +158,8 @@ class _Draft:
 
     trace: DecisionTrace
     cues: list[Cue] = field(default_factory=list)
+    last_by_sound: dict[str, float] = field(default_factory=dict)
+    """When each spot effect last played, across scenes, for the repeat gap."""
 
     def add(self, cue: Cue, rule: str, reason: str) -> None:
         self.cues.append(cue)
@@ -271,7 +273,7 @@ class RulesDirector:
 
     def _spots(self, scene: Scene, timeline: Timeline, style: Style, draft: _Draft) -> None:
         placed: list[float] = []
-        last_by_sound: dict[str, float] = {}
+        last_by_sound = draft.last_by_sound
         budget = style.sfx_budget(SFX_WINDOW_MS)
         count = 0
         for line in scene.lines:
@@ -291,7 +293,7 @@ class RulesDirector:
                     id=f"{scene.id}-sfx{count:02d}",
                     type=CueType.SFX,
                     anchor=Anchor(line_id=line.id, offset_ms=offset),
-                    duration_ms=15_000,
+                    duration_ms=SPOT_EFFECT_MS,
                     intensity=rule.intensity,
                     request=LibraryRequest(query=rule.sound),
                 )
@@ -319,13 +321,17 @@ class RulesDirector:
 
 
 def repeated_effects(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
-    """Library effects that play again within :data:`SFX_REPEAT_GAP_MS`, as messages."""
+    """Spot effects that play again within :data:`SFX_REPEAT_GAP_MS`, as messages.
+
+    The same library sound, or the same generate prompt (which the cache turns into
+    the same audio), counts as a repeat.
+    """
     last: dict[str, tuple[float, str]] = {}
     problems = []
     timed = sorted(
-        (timeline.lines[c.anchor.line_id].start_ms + c.anchor.offset_ms, c.id, c.request.query)
+        (timeline.lines[c.anchor.line_id].start_ms + c.anchor.offset_ms, c.id, _sound_of(c))
         for c in cues
-        if c.type is CueType.SFX and isinstance(c.request, LibraryRequest)
+        if c.type is CueType.SFX
     )
     for at, cue_id, sound in timed:
         if sound in last and at - last[sound][0] < SFX_REPEAT_GAP_MS:
@@ -337,6 +343,11 @@ def repeated_effects(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
         else:
             last[sound] = (at, cue_id)
     return problems
+
+
+def _sound_of(cue: Cue) -> str:
+    request = cue.request
+    return request.query if isinstance(request, LibraryRequest) else f"generated {request.prompt!r}"
 
 
 def mood_scores(text: str) -> dict[str, list[str]]:

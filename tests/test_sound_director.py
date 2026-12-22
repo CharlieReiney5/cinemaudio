@@ -10,7 +10,15 @@ from cinemaudio.fiction.adapt import build_script
 from cinemaudio.fiction.attribution import RulesAttributor
 from cinemaudio.fiction.segment import segment_chapter
 from cinemaudio.ingest import SourceChapter, build_chapter
-from cinemaudio.schemas import Anchor, Cue, CueType, GenerateRequest, LibraryRequest, Script
+from cinemaudio.schemas import (
+    Anchor,
+    Cue,
+    CueType,
+    GenerateRequest,
+    LibraryRequest,
+    LineKind,
+    Script,
+)
 from cinemaudio.sound.agent import SoundDirectorAgent, describe_scene
 from cinemaudio.sound.director import (
     SFX_REPEAT_GAP_MS,
@@ -20,7 +28,7 @@ from cinemaudio.sound.director import (
 )
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import STYLES, StyleName
-from cinemaudio.sound.timeline import SCENE_END_RING_MS, Timeline
+from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Timeline
 from cinemaudio.testing import ScriptedChatModel, tool_call
 
 MS_PER_CHAR = 65
@@ -191,8 +199,10 @@ def test_the_same_effect_never_repeats_quickly(baker_street: Script) -> None:
         f"(keep the same effect {SFX_REPEAT_GAP_MS // 1000} s apart)"
     ]
     assert repeated_effects([knock("a", 0, library), knock("b", later, library)], timeline) == []
-    generated = GenerateRequest(prompt="a knock")  # a fresh sound each time
-    assert repeated_effects([knock("a", 0, generated), knock("b", soon, generated)], timeline) == []
+    same = GenerateRequest(prompt="a knock")  # one prompt is one cached sound: a repeat
+    assert len(repeated_effects([knock("a", 0, same), knock("b", soon, same)], timeline)) == 1
+    other = GenerateRequest(prompt="a softer knock")
+    assert repeated_effects([knock("a", 0, same), knock("b", soon, other)], timeline) == []
 
 
 def test_agent_cannot_repeat_an_effect(baker_street: Script) -> None:
@@ -215,6 +225,54 @@ def test_agent_cannot_repeat_an_effect(baker_street: Script) -> None:
         c.id for c in result.cue_sheet.cues if c.request == LibraryRequest(query="sfx_door_knock")
     ]
     assert knocks == ["ch01-sc01-ai01"]
+
+
+def test_spot_effects_are_short_and_never_repeat_across_scenes(baker_street: Script) -> None:
+    one = next(iter(baker_street.chapters[0].scenes))
+    knock = one.lines[0].model_copy(
+        update={"kind": LineKind.NARRATION, "text": "There was a sharp knock at the door."}
+    )
+    scenes = [
+        one.model_copy(
+            update={"id": f"ch01-sc0{n}", "lines": [knock.model_copy(update={"id": f"ch01-l{n}"})]}
+        )
+        for n in (1, 2)
+    ]
+    chapter = baker_street.chapters[0].model_copy(update={"scenes": scenes})
+    script = baker_street.model_copy(update={"chapters": [chapter]})
+    cues = RulesDirector().score(
+        script, timeline_for(script), Library(), STYLES[StyleName.CINEMATIC]
+    )
+    knocks = [c for c in cues.cue_sheet.cues if c.type is CueType.SFX]
+    assert [c.anchor.line_id for c in knocks] == ["ch01-l1"]  # the next scene starts too soon
+    assert all(c.duration_ms == SPOT_EFFECT_MS for c in knocks)
+
+
+def test_agent_keeps_one_shots_short_and_generated_sounds_few(baker_street: Script) -> None:
+    lines = [line.id for line in baker_street.lines()]
+    whistle = {"type": "sfx", "line_id": lines[1], "prompt": "a police whistle"}
+    model = ScriptedChatModel(
+        replies=[
+            tool_call("place_cue", **whistle, duration_ms=30_000),
+            tool_call("place_cue", **whistle, until_scene_end=True),
+            *[
+                tool_call("place_cue", type="sfx", line_id=lines[n], prompt=f"bird {n}")
+                for n in range(4)
+            ],
+            tool_call(SUBMIT_DECISION, summary="Birds."),
+            tool_call("remove_cue", cue_id="ch01-sc01-ai04"),
+            tool_call(SUBMIT_DECISION, summary="Three birds."),
+        ]
+    )
+    result = agent(model, sfx=True).score(
+        baker_street, timeline_for(baker_street), Library(), STYLES[StyleName.CINEMATIC]
+    )
+    errors = [step.result for step in result.trace.steps if step.error]
+    assert sum("keep it to 10 s or less" in e for e in errors) == 2
+    assert any("4 generated sounds is more than 3 per scene" in e for e in errors)
+    made = [c for c in result.cue_sheet.cues if isinstance(c.request, GenerateRequest)]
+    assert len(made) == 3
+    assert all(c.duration_ms == SPOT_EFFECT_MS for c in made)
 
 
 def test_mood_words() -> None:

@@ -3,7 +3,12 @@
 A library request resolves to a sound in the library; a generate request goes to
 the generator configured for that cue type (music for beds and stingers, SFX for
 ambience and spot effects). Generated audio is cached by provider fingerprint,
-prompt, length and loop flag, so a rerun reuses it instead of paying again.
+prompt, generated length and loop flag, so a rerun reuses it instead of paying again.
+
+The generated length doesn't follow the cue's span: a looping sound is always made
+as one :data:`LOOP_CLIP_MS` clip that the mixer repeats, and a one-shot is capped at
+:data:`~cinemaudio.sound.timeline.SPOT_EFFECT_MAX_MS`. Moving a cue or editing the
+line it sits on therefore never buys the same sound again.
 """
 
 from collections.abc import Mapping
@@ -13,9 +18,21 @@ from cinemaudio.cache import ContentCache, content_key, write_atomic
 from cinemaudio.providers import ProviderError, SoundProvider
 from cinemaudio.schemas import Asset, Cue, CueSheet, CueType, GenerateRequest
 from cinemaudio.sound.library import Library
+from cinemaudio.sound.timeline import SPOT_EFFECT_MAX_MS
 
 LOOPING = frozenset({CueType.MUSIC_BED, CueType.AMBIENCE})
 MUSIC_CUES = frozenset({CueType.MUSIC_BED, CueType.STINGER})
+LOOP_CLIP_MS = 15_000
+"""Length of a generated bed or ambience; the mixer loops it to fill the cue."""
+
+
+def generated_length_ms(cue: Cue) -> int:
+    """How long a generated sound for ``cue`` is made: fixed for loops, capped for one-shots."""
+    if cue.type in LOOPING:
+        return LOOP_CLIP_MS
+    if cue.duration_ms == "scene_end":
+        return SPOT_EFFECT_MAX_MS
+    return min(cue.duration_ms, SPOT_EFFECT_MAX_MS)
 
 
 def generator_kind(cue_type: CueType) -> str:
@@ -60,7 +77,7 @@ def _asset(
             f"cue {cue.id} asks to generate a sound, but no {kind} generator is set "
             f'(set providers.{kind}, e.g. sfx = "elevenlabs", or use a library query)'
         )
-    duration = cue.duration_ms if isinstance(cue.duration_ms, int) else None
+    duration = generated_length_ms(cue)
     loop = cue.type in LOOPING
     key = content_key(generator.fingerprint(), cue.request.prompt, duration, loop)
     meta = cache.path("generated", key, ".json")

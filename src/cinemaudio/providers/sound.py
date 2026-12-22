@@ -70,8 +70,9 @@ class ElevenLabsSfx:
     """ElevenLabs text-to-sound-effects, bring your own key (``cinemaudio keys set``).
 
     Settings (``[settings.elevenlabs]``): ``model_id``, ``prompt_influence`` (0..1)
-    and ``output_format``. The default MP3 format works on every plan; WAV and raw
-    PCM at 44.1 kHz need a Pro plan, per ElevenLabs' docs.
+    and ``output_format``, one of ElevenLabs' MP3 formats (``mp3_44100_128`` by
+    default). Other formats, such as raw PCM, come back without a file header, so
+    they are refused rather than saved as a file nothing can read.
     """
 
     name = "elevenlabs"
@@ -90,6 +91,11 @@ class ElevenLabsSfx:
         self.output_format = str(settings.pop("output_format", "mp3_44100_128"))
         if settings:
             raise ProviderError(f"unknown elevenlabs settings: {', '.join(sorted(settings))}")
+        if not self.output_format.startswith("mp3_"):
+            raise ProviderError(
+                f"elevenlabs output_format {self.output_format!r} isn't supported; "
+                "use an MP3 format such as mp3_44100_128"
+            )
         if not 0.0 <= self.prompt_influence <= 1.0:
             raise ProviderError("elevenlabs prompt_influence must be between 0 and 1")
         self._transport = transport
@@ -124,12 +130,13 @@ class ElevenLabsSfx:
             ) from None
         except urllib.error.URLError as exc:
             raise ProviderError(f"couldn't reach ElevenLabs: {exc.reason}") from None
+        except OSError as exc:  # a timeout or a dropped connection mid-response
+            raise ProviderError(f"lost the connection to ElevenLabs: {exc}") from None
         if not data:
             raise ProviderError("ElevenLabs returned no audio")
-        suffix = ".mp3" if self.output_format.startswith("mp3") else ".wav"
         return GeneratedSound(
             data=data,
-            suffix=suffix,
+            suffix=".mp3",
             source=f"ElevenLabs {self.model_id}",
             license="ElevenLabs terms for your plan",
             attribution=f"generated with ElevenLabs: {prompt}",

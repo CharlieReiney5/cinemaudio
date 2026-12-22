@@ -24,7 +24,7 @@ from cinemaudio.schemas import (
     LibraryRequest,
 )
 from cinemaudio.sound import synth
-from cinemaudio.sound.assets import resolve_assets
+from cinemaudio.sound.assets import LOOP_CLIP_MS, resolve_assets
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.mixer import (
     LEVELS,
@@ -37,7 +37,7 @@ from cinemaudio.sound.mixer import (
     speech_presence,
 )
 from cinemaudio.sound.synth import RATE
-from cinemaudio.sound.timeline import Span, Timeline
+from cinemaudio.sound.timeline import SPOT_EFFECT_MAX_MS, Span, Timeline
 
 MS = RATE / 1000
 
@@ -217,6 +217,21 @@ def test_generated_sounds_are_made_once_and_cached(tmp_path: Path) -> None:
     assert resolve_assets(resolved, Library(), {}, tmp_path, cache) == resolved
 
 
+def test_moving_or_stretching_a_cue_never_buys_its_sound_again(tmp_path: Path) -> None:
+    cache = ContentCache(tmp_path / "cache")
+    fake = FakeSound()
+    rain = generated(CueType.AMBIENCE).model_copy(update={"duration_ms": 40_000})
+    resolve_assets(CueSheet(cues=[rain]), Library(), {"sfx": fake}, tmp_path, cache)
+    for change in ({"duration_ms": 95_000}, {"duration_ms": "scene_end"}):
+        edited = rain.model_copy(update=change)
+        resolve_assets(CueSheet(cues=[edited]), Library(), {"sfx": fake}, tmp_path, cache)
+    assert fake.calls == [("a police whistle", LOOP_CLIP_MS, True)]  # one loop, reused
+
+    long_shot = generated().model_copy(update={"id": "g2", "duration_ms": 25_000})
+    resolve_assets(CueSheet(cues=[long_shot]), Library(), {"sfx": fake}, tmp_path, cache)
+    assert fake.calls[-1] == ("a police whistle", SPOT_EFFECT_MAX_MS, False)  # capped
+
+
 def test_generating_without_a_generator_says_what_to_set(tmp_path: Path) -> None:
     cache = ContentCache(tmp_path / "cache")
     sheet = CueSheet(cues=[generated(CueType.MUSIC_BED)])
@@ -287,6 +302,10 @@ def test_elevenlabs_errors_never_show_the_key(eleven_keys: KeyStore) -> None:
     offline = ElevenLabsSfx(eleven_keys, transport=Recorder(error=urllib.error.URLError("down")))
     with pytest.raises(ProviderError, match="couldn't reach ElevenLabs"):
         offline.generate("rain", duration_ms=None, loop=True)
+    for dropped in (TimeoutError("timed out"), ConnectionResetError("reset by peer")):
+        cut = ElevenLabsSfx(eleven_keys, transport=Recorder(error=dropped))
+        with pytest.raises(ProviderError, match="lost the connection to ElevenLabs"):
+            cut.generate("rain", duration_ms=None, loop=True)
     with pytest.raises(ProviderError, match="no audio"):
         ElevenLabsSfx(eleven_keys, transport=Recorder(reply=b"")).generate(
             "rain", duration_ms=None, loop=True
@@ -303,10 +322,13 @@ def test_elevenlabs_settings_and_keys(keys: KeyStore, tmp_path: Path) -> None:
         ElevenLabsSfx(keys, transport=transport).generate("rain", duration_ms=None, loop=False)
     assert transport.requests == []  # nothing is sent without a key
 
+    with pytest.raises(ProviderError, match="output_format 'pcm_44100' isn't supported"):
+        ElevenLabsSfx(keys, {"output_format": "pcm_44100"})  # raw PCM has no file header
+
     context = ProviderContext(
-        keys=keys, cache_dir=tmp_path, settings={"output_format": "pcm_44100"}
+        keys=keys, cache_dir=tmp_path, settings={"output_format": "mp3_44100_192"}
     )
     made = SFX.create("elevenlabs:eleven_text_to_sound_v1", context)
     assert isinstance(made, ElevenLabsSfx)
-    assert (made.model_id, made.output_format) == ("eleven_text_to_sound_v1", "pcm_44100")
+    assert (made.model_id, made.output_format) == ("eleven_text_to_sound_v1", "mp3_44100_192")
     assert isinstance(SFX.create("fake", context), FakeSound)

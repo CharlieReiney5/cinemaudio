@@ -35,7 +35,7 @@ from cinemaudio.sound.assets import generator_kind
 from cinemaudio.sound.director import RulesDirector, ScoreResult, repeated_effects
 from cinemaudio.sound.library import Library, LibraryError
 from cinemaudio.sound.style import Style
-from cinemaudio.sound.timeline import Timeline
+from cinemaudio.sound.timeline import ONE_SHOTS, SPOT_EFFECT_MAX_MS, SPOT_EFFECT_MS, Timeline
 
 INSTRUCTIONS = """\
 You are the sound director for a full-cast audio drama. For one scene, decide the
@@ -48,12 +48,15 @@ tools: move a cue to the word that causes the sound (`at_text`), swap a sound fo
 better one (`search_library`), remove cues that don't fit, and add any the rules
 missed. Keep a music bed under the dialogue for most of the scene; beds and ambience
 usually run to the end of the scene (`until_scene_end`). The library is small, so
-never use the same spot effect twice within 90 seconds.
+never use the same spot effect twice within 90 seconds. Spot effects and stingers
+play once and last 10 seconds at most. A `prompt` generates a new sound and costs the
+user money: prefer a library `sound`, and generate at most 3 per scene.
 Then submit a one-sentence summary of your sound design for the scene.
 """
 
-VERSION = "2"
-ONE_SHOT_MS = 15_000
+VERSION = "3"
+MAX_GENERATED_PER_SCENE = 3
+"""Generated sounds cost money, so the agent may ask for only a few per scene."""
 
 
 class SceneScoreDecision(StrictModel):
@@ -99,7 +102,7 @@ class SoundDirectorAgent:
             mine = [
                 c for c in draft.cue_sheet.cues if timeline.line_scene[c.anchor.line_id] == scene.id
             ]
-            result = self._scene(scene, mine, timeline, library, style, model)
+            result = self._scene(scene, mine, cues, timeline, library, style, model)
             cues += result[0]
             offset = len(trace.steps)
             trace.steps += [s.model_copy(update={"step": s.step + offset}) for s in result[1].steps]
@@ -109,6 +112,7 @@ class SoundDirectorAgent:
         self,
         scene: Scene,
         draft: list[Cue],
+        earlier: list[Cue],
         timeline: Timeline,
         library: Library,
         style: Style,
@@ -189,12 +193,16 @@ class SoundDirectorAgent:
                 line_span = timeline.lines[line_id]
                 offset_ms = round(line_span.duration_ms * at / len(lines[line_id].text))
             length: int | Literal["scene_end"]
+            if type in ONE_SHOTS and (until_scene_end or (duration_ms or 0) > SPOT_EFFECT_MAX_MS):
+                raise ToolException(
+                    f"a {type.value} plays once; keep it to {SPOT_EFFECT_MAX_MS // 1000} s or less"
+                )
             if until_scene_end:
                 length = "scene_end"
             elif duration_ms is not None:
                 length = duration_ms
-            elif type in (CueType.SFX, CueType.STINGER):
-                length = ONE_SHOT_MS
+            elif type in ONE_SHOTS:
+                length = SPOT_EFFECT_MS
             else:
                 raise ToolException("give `duration_ms` or set `until_scene_end`")
             cue_id = f"{scene.id}-ai{next(counter):02d}"
@@ -234,7 +242,13 @@ class SoundDirectorAgent:
                         f"{sfx} spot effects is more than the {style.name.value} style allows "
                         f"for this scene ({sfx_limit}); remove some first"
                     )
-                if repeats := repeated_effects(list(cues.values()), timeline):
+                generated = sum(1 for c in cues.values() if isinstance(c.request, GenerateRequest))
+                if generated > MAX_GENERATED_PER_SCENE:
+                    raise ValueError(
+                        f"{generated} generated sounds is more than {MAX_GENERATED_PER_SCENE} "
+                        "per scene; use library sounds for the rest"
+                    )
+                if repeats := repeated_effects([*earlier, *cues.values()], timeline):
                     raise ValueError("; ".join(repeats))
                 return self
 

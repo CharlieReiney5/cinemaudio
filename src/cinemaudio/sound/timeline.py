@@ -15,6 +15,10 @@ SCENE_END_RING_MS = 1500
 """How far a ``scene_end`` cue runs past the scene's last pause, so it can fade out."""
 ONE_SHOTS = frozenset({CueType.SFX, CueType.STINGER})
 """Cue types that play once; beds and ambiences loop to fill their span."""
+SPOT_EFFECT_MS = 8_000
+"""Default length of a one-shot: long enough for any starter-library effect to play out."""
+SPOT_EFFECT_MAX_MS = 10_000
+"""Longest one-shot either director may place, and the longest one ever generated."""
 
 
 @dataclass(frozen=True, slots=True)
