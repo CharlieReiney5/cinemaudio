@@ -27,6 +27,23 @@ def test_parse_dotenv() -> None:
     assert parse_dotenv(text) == {"A_API_KEY": "one", "B_API_KEY": "two", "C": "three"}
 
 
+def test_parse_dotenv_drops_trailing_comments() -> None:
+    text = (
+        "A_API_KEY=sk-a  # work account\n"
+        "B_API_KEY='sk-b' # personal\n"
+        'C_API_KEY="sk-c#not-a-comment"\n'
+        "D_API_KEY=sk-d#part-of-the-key\n"
+        "E_API_KEY=\n"
+    )
+    assert parse_dotenv(text) == {
+        "A_API_KEY": "sk-a",
+        "B_API_KEY": "sk-b",
+        "C_API_KEY": "sk-c#not-a-comment",
+        "D_API_KEY": "sk-d#part-of-the-key",
+        "E_API_KEY": "",
+    }
+
+
 def test_lookup_order(tmp_path: Path, keyring: MemoryKeyring) -> None:
     file_store = KeyStore(
         environ={}, dotenv_path=None, keyring=None, credentials_path=tmp_path / "c.toml"

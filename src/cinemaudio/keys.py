@@ -96,18 +96,26 @@ def system_keyring() -> KeyringLike | None:
 
 
 def parse_dotenv(text: str) -> dict[str, str]:
-    """Parse ``KEY=value`` lines; ignores blanks, comments and an ``export`` prefix."""
+    """Parse ``KEY=value`` lines; ignores blanks, comments and an ``export`` prefix.
+
+    As in python-dotenv, a value may be quoted, and a ``#`` after whitespace starts
+    a comment, so ``KEY=sk-123  # work account`` gives ``sk-123``, not a key with
+    the comment glued on (which the provider would only reject as invalid).
+    """
     values: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         name, _, value = line.removeprefix("export ").partition("=")
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        values[name.strip()] = value
+        values[name.strip()] = _dotenv_value(value.strip())
     return values
+
+
+def _dotenv_value(value: str) -> str:
+    if value[:1] in ("'", '"') and (end := value.find(value[0], 1)) > 0:
+        return value[1:end]  # anything after the closing quote is a comment
+    return re.split(r"\s#", value, maxsplit=1)[0].rstrip()
 
 
 @dataclass
