@@ -13,6 +13,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from cinemaudio import __version__
 from cinemaudio.agents.loop import AgentError
 from cinemaudio.audio import AudioError
@@ -176,7 +178,13 @@ def _credits(args: argparse.Namespace, keys: KeyStore) -> int:
     path = project.build_dir / "cues.json"
     if not path.is_file():
         raise ConfigError(f"no cue sheet yet at {path}; run `cinemaudio run` first")
-    cue_sheet = CueSheet.model_validate_json(path.read_text(encoding="utf-8"))
+    try:
+        cue_sheet = CueSheet.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValidationError as exc:
+        raise ConfigError(
+            f"{path} isn't a valid cue sheet ({exc.error_count()} problem(s)); "
+            "fix it or run `cinemaudio run` again"
+        ) from None
     print(credits_markdown(project.config.project.title, cue_sheet), end="")
     return 0
 

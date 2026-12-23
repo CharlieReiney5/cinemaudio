@@ -81,6 +81,9 @@ def test_run_without_sound(project_dir: Path, keys: KeyStore, capsys: CaptureFix
     assert "sound cues" not in capsys.readouterr().out
     assert main(["credits", str(project_dir)], keys=keys) == 0
     assert "No music or sound effects are used." in capsys.readouterr().out
+    (project_dir / "build" / "cues.json").write_text('{"cues": [{"id": 1}]}', encoding="utf-8")
+    assert main(["credits", str(project_dir)], keys=keys) == 1
+    assert "isn't a valid cue sheet" in capsys.readouterr().err
 
 
 def test_run_override_and_errors(project_dir: Path, keys: KeyStore, capsys: CaptureFixture) -> None:

@@ -170,6 +170,7 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             ctx.generators if needs_generator else {},
             project.root,
             ctx.cache,
+            max_new=config.sound.max_new_generated,
         )
         _publish(build / "cues.json", cue_sheet)
         (build / "CREDITS.md").write_text(

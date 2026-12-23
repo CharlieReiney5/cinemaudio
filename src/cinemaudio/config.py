@@ -150,6 +150,11 @@ class SoundSection(_Section):
         default=None,
         description="A hand-edited cue sheet to use instead of the sound director's.",
     )
+    max_new_generated: int = Field(
+        default=10,
+        ge=0,
+        description="Most sounds one run may newly generate; each one is a paid request.",
+    )
 
 
 class ProjectConfig(_Section):
@@ -234,6 +239,7 @@ sfx = "library"      # only cues that ask to generate use this; e.g. "elevenlabs
 style = "balanced"   # off, subtle, balanced or cinematic
 # libraries = ["my-sounds/library.toml"]   # your own sounds, with their licenses
 # cues = "cues.json"                       # a hand-edited cue sheet instead of the director's
+# max_new_generated = 10                  # most sounds one run may newly generate (paid)
 
 [cast]
 narrator_voice = "bm_george"

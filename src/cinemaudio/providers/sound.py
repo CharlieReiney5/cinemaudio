@@ -10,6 +10,7 @@ library (no SDK dependency). The key comes from the key store and goes only into
 the request header; it never reaches a log, an error message, or the cache key.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -124,13 +125,16 @@ class ElevenLabsSfx:
         try:
             data = self._transport(request)
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode(errors="replace")[:300]
+            try:
+                detail = exc.read().decode(errors="replace")[:300]
+            except (OSError, http.client.HTTPException):
+                detail = exc.reason or "no details"  # the error body itself didn't arrive
             raise ProviderError(
                 f"ElevenLabs refused the sound request ({exc.code}): {detail.replace(key, '***')}"
             ) from None
         except urllib.error.URLError as exc:
             raise ProviderError(f"couldn't reach ElevenLabs: {exc.reason}") from None
-        except OSError as exc:  # a timeout or a dropped connection mid-response
+        except (OSError, http.client.HTTPException) as exc:  # timeout, reset, cut-off body
             raise ProviderError(f"lost the connection to ElevenLabs: {exc}") from None
         if not data:
             raise ProviderError("ElevenLabs returned no audio")

@@ -1,5 +1,6 @@
 """The sound mixer, asset resolution and the sound generators."""
 
+import http.client
 import io
 import json
 import urllib.error
@@ -24,7 +25,7 @@ from cinemaudio.schemas import (
     LibraryRequest,
 )
 from cinemaudio.sound import synth
-from cinemaudio.sound.assets import LOOP_CLIP_MS, resolve_assets
+from cinemaudio.sound.assets import LOOP_CLIP_MS, ONE_SHOT_CLIP_MS, resolve_assets
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.mixer import (
     LEVELS,
@@ -37,7 +38,7 @@ from cinemaudio.sound.mixer import (
     speech_presence,
 )
 from cinemaudio.sound.synth import RATE
-from cinemaudio.sound.timeline import SPOT_EFFECT_MAX_MS, Span, Timeline
+from cinemaudio.sound.timeline import Span, Timeline
 
 MS = RATE / 1000
 
@@ -209,7 +210,7 @@ def test_generated_sounds_are_made_once_and_cached(tmp_path: Path) -> None:
     assert whistle.source == "fake sound generator"
     assert (tmp_path / whistle.path).is_file()
     assert knock.attribution == "Three heavy knocks on a wooden door"
-    assert fake.calls == [("a police whistle", 3000, False)]
+    assert fake.calls == [("a police whistle", ONE_SHOT_CLIP_MS, False)]
 
     again = resolve_assets(sheet, Library(), {"sfx": fake}, tmp_path, cache)
     assert again == resolved
@@ -227,9 +228,47 @@ def test_moving_or_stretching_a_cue_never_buys_its_sound_again(tmp_path: Path) -
         resolve_assets(CueSheet(cues=[edited]), Library(), {"sfx": fake}, tmp_path, cache)
     assert fake.calls == [("a police whistle", LOOP_CLIP_MS, True)]  # one loop, reused
 
-    long_shot = generated().model_copy(update={"id": "g2", "duration_ms": 25_000})
-    resolve_assets(CueSheet(cues=[long_shot]), Library(), {"sfx": fake}, tmp_path, cache)
-    assert fake.calls[-1] == ("a police whistle", SPOT_EFFECT_MAX_MS, False)  # capped
+    whistle = generated()
+    for duration in (3000, 6000, 9000):  # the same effect, retimed and moved
+        moved = whistle.model_copy(update={"duration_ms": duration, "anchor": Anchor(line_id="L2")})
+        resolve_assets(CueSheet(cues=[moved]), Library(), {"sfx": fake}, tmp_path, cache)
+    assert fake.calls[1:] == [("a police whistle", ONE_SHOT_CLIP_MS, False)]  # bought once
+
+
+def test_a_run_stops_before_generating_too_many_sounds(tmp_path: Path) -> None:
+    cache = ContentCache(tmp_path / "cache")
+    fake = FakeSound()
+    birds = [
+        generated().model_copy(
+            update={"id": f"g{n}", "request": GenerateRequest(prompt=f"bird {n}")}
+        )
+        for n in range(3)
+    ]
+    twice = [*birds, birds[0].model_copy(update={"id": "again"})]  # same prompt: one sound
+    with pytest.raises(
+        ProviderError, match="would generate 3 new sounds, more than the limit of 2"
+    ):
+        resolve_assets(CueSheet(cues=twice), Library(), {"sfx": fake}, tmp_path, cache, max_new=2)
+    assert fake.calls == []  # nothing was bought
+
+    resolve_assets(CueSheet(cues=birds[:2]), Library(), {"sfx": fake}, tmp_path, cache, max_new=2)
+    resolve_assets(CueSheet(cues=twice), Library(), {"sfx": fake}, tmp_path, cache, max_new=2)
+    assert len(fake.calls) == 3  # cached sounds don't count toward the limit
+
+
+def test_a_broken_generated_record_is_made_again(tmp_path: Path) -> None:
+    cache = ContentCache(tmp_path / "cache")
+    fake = FakeSound()
+    sheet = CueSheet(cues=[generated()])
+    first = resolve_assets(sheet, Library(), {"sfx": fake}, tmp_path, cache)
+    asset = first.cues[0].asset
+    assert asset is not None
+    (tmp_path / asset.path).unlink()  # the audio was deleted
+    resolve_assets(sheet, Library(), {"sfx": fake}, tmp_path, cache)
+    record = next((cache.root / "generated").glob("*.json"))
+    record.write_text("{not json", encoding="utf-8")
+    resolve_assets(sheet, Library(), {"sfx": fake}, tmp_path, cache)
+    assert len(fake.calls) == 3
 
 
 def test_generating_without_a_generator_says_what_to_set(tmp_path: Path) -> None:
@@ -302,7 +341,8 @@ def test_elevenlabs_errors_never_show_the_key(eleven_keys: KeyStore) -> None:
     offline = ElevenLabsSfx(eleven_keys, transport=Recorder(error=urllib.error.URLError("down")))
     with pytest.raises(ProviderError, match="couldn't reach ElevenLabs"):
         offline.generate("rain", duration_ms=None, loop=True)
-    for dropped in (TimeoutError("timed out"), ConnectionResetError("reset by peer")):
+    cut_off = http.client.IncompleteRead(b"ID3", 4000)
+    for dropped in (TimeoutError("timed out"), ConnectionResetError("reset by peer"), cut_off):
         cut = ElevenLabsSfx(eleven_keys, transport=Recorder(error=dropped))
         with pytest.raises(ProviderError, match="lost the connection to ElevenLabs"):
             cut.generate("rain", duration_ms=None, loop=True)

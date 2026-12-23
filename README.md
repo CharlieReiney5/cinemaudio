@@ -55,7 +55,9 @@ Add your own recordings with a `library.toml` manifest listed under `[sound] lib
 Two opt-in upgrades use the same interfaces: an LLM sound director agent
 (`director = "anthropic:claude-sonnet-5-5"` under `[providers]`) and generated sound
 effects from ElevenLabs (`sfx = "elevenlabs"`, with `cinemaudio keys set elevenlabs`).
-Both need your own key, and nothing calls them unless you configure it.
+Both need your own key, and nothing calls them unless you configure it. Generated sounds are
+saved and reused, and a run stops before it would generate more than `[sound] max_new_generated`
+(10 by default).
 
 Start your own project from a text file:
 
