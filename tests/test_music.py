@@ -212,7 +212,9 @@ def test_changes_keep_thirty_seconds_apart() -> None:
     assert [b.pick.entry.id for b in beds] == ["bed_warm", "bed_tense", "bed_somber", "bed_warm"]
     assert starts == [0, 30_000, 60_000, 90_000]
     assert all(b - a >= MIN_CHANGE_GAP_MS for a, b in itertools.pairwise(starts[1:]))
-    assert bed_problems([(b.segment.id, b.start_ms, b.start_ms + 40_000) for b in beds], 1e9) == []
+    ends = [*starts[1:], starts[-1] + 60_000]
+    spans = [(b.segment.id, b.start_ms, end + 3_000) for b, end in zip(beds, ends, strict=True)]
+    assert bed_problems(spans, 1e9) == []
 
 
 def test_the_same_bed_carries_on_across_a_scene_break() -> None:
@@ -266,3 +268,46 @@ def test_agent_cannot_crowd_the_music() -> None:
     assert any("the first bed needs 25 s" in e for e in errors)
     beds = [c for c in result.cue_sheet.cues if c.type is CueType.MUSIC_BED]
     assert [b.request.query for b in beds] == ["bed_warm"]  # type: ignore[union-attr]
+
+
+def test_bed_problems_catches_two_beds_at_once() -> None:
+    problems = bed_problems([("a", 0, 120_000), ("b", 60_000, 120_000)], 200_000)
+    assert any("b and a play together for 60 s" in p for p in problems)
+    crossfade = bed_problems([("a", 0, 63_000), ("b", 60_000, 120_000)], 200_000)
+    assert crossfade == []
+
+
+def test_agent_sees_and_can_replace_a_bed_from_an_earlier_scene() -> None:
+    script = script_of([CALM] * 12, [CALM] * 12)
+    second = list(script.scenes())[1]
+    first_line = second.lines[0].id
+    model = ScriptedChatModel(
+        replies=[
+            tool_call(SUBMIT_DECISION, summary="Warm by the fire."),
+            tool_call("remove_cue", cue_id="ch01-sc01-bed01"),
+            tool_call(
+                "place_cue",
+                type="music_bed",
+                line_id=first_line,
+                sound="bed_tense",
+                until_scene_end=True,
+            ),
+            tool_call(SUBMIT_DECISION, summary="The mood darkens."),
+        ]
+    )
+    agent = SoundDirectorAgent(lambda: model, "scripted")
+    timeline = timeline_for(script)
+    result = agent.score(script, timeline, Library(), STYLES[StyleName.BALANCED])
+    task = str(model.calls[1][1].content)
+    assert "'from_earlier_scene': True" in task
+    results = [step.result for step in result.trace.steps]
+    assert any("plays from an earlier scene" in r for r in results)
+    assert any("ch01-sc01-bed01 now fade out under it" in r for r in results)
+    beds = sorted(
+        (c for c in result.cue_sheet.cues if c.type is CueType.MUSIC_BED),
+        key=lambda c: timeline.cue_span(c).start_ms,
+    )
+    assert [b.request.query for b in beds][1:] == ["bed_tense"]  # type: ignore[union-attr]
+    assert len(beds) == 2
+    old, new = (timeline.cue_span(b) for b in beds)
+    assert old.end_ms - new.start_ms == pytest.approx(3_000)

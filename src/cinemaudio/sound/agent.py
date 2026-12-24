@@ -33,9 +33,19 @@ from cinemaudio.schemas import (
 )
 from cinemaudio.schemas._base import StrictModel, Tag
 from cinemaudio.sound.assets import generator_kind
-from cinemaudio.sound.director import RulesDirector, ScoreResult, repeated_effects
+from cinemaudio.sound.director import (
+    BED_CROSSFADE_MS,
+    RulesDirector,
+    ScoreResult,
+    repeated_effects,
+)
 from cinemaudio.sound.library import Library, LibraryError
-from cinemaudio.sound.music import MIN_BED_MS, MIN_CHANGE_GAP_MS, bed_problems
+from cinemaudio.sound.music import (
+    MAX_BED_OVERLAP_MS,
+    MIN_BED_MS,
+    MIN_CHANGE_GAP_MS,
+    bed_problems,
+)
 from cinemaudio.sound.style import Style
 from cinemaudio.sound.timeline import ONE_SHOTS, SPOT_EFFECT_MAX_MS, SPOT_EFFECT_MS, Timeline
 
@@ -48,11 +58,12 @@ You get the scene's lines with their start times, the library's sounds, and a dr
 cue list from a rule-based pass. Keep what works, then fix what doesn't with your
 tools: move a cue to the word that causes the sound (`at_text`), swap a sound for a
 better one (`search_library`), remove cues that don't fit, and add any the rules
-missed. Keep a music bed under the dialogue for most of the scene. A drafted bed
-may carry on from an earlier scene or into the next one; leave it running unless
-the music should change here. Every bed plays at least {MIN_BED_MS // 1000} seconds, and
-the music changes at most once every {MIN_CHANGE_GAP_MS // 1000} seconds; your decision
-is checked against both. Ambience usually runs to the end of the scene
+missed. Keep a music bed under the dialogue for most of the scene. A bed may carry
+on from an earlier scene (marked `from_earlier_scene`); you can't remove it, but to
+change the music, place a new bed and the one playing fades out under it. Every
+bed plays at least {MIN_BED_MS // 1000} seconds, the music changes at most once every
+{MIN_CHANGE_GAP_MS // 1000} seconds, and two beds never play at once; your decision is
+checked against all three. Ambience usually runs to the end of the scene
 (`until_scene_end`). The library is small, so never use the same spot effect twice
 within 90 seconds. Spot effects and stingers
 play once and last 10 seconds at most. A `prompt` generates a new sound and costs the
@@ -60,7 +71,7 @@ user money: prefer a library `sound`, and generate at most 3 per scene.
 Then submit a one-sentence summary of your sound design for the scene.
 """
 
-VERSION = "4"
+VERSION = "5"
 MAX_GENERATED_PER_SCENE = 3
 """Generated sounds cost money, so the agent may ask for only a few per scene."""
 
@@ -110,10 +121,14 @@ class SoundDirectorAgent:
         cues: list[Cue] = []
         model = self.model()
         for scene in script.scenes():
-            mine = [
+            begins = timeline.scenes[scene.id].start_ms
+            carried = [c for c in cues if _plays_into(c, begins, timeline)]
+            carried_ids = frozenset(c.id for c in carried)
+            cues = [c for c in cues if c.id not in carried_ids]
+            mine = carried + [
                 c for c in draft.cue_sheet.cues if timeline.line_scene[c.anchor.line_id] == scene.id
             ]
-            result = self._scene(scene, mine, cues, timeline, library, style, model)
+            result = self._scene(scene, mine, cues, timeline, library, style, model, carried_ids)
             cues += result[0]
             offset = len(trace.steps)
             trace.steps += [s.model_copy(update={"step": s.step + offset}) for s in result[1].steps]
@@ -128,7 +143,9 @@ class SoundDirectorAgent:
         library: Library,
         style: Style,
         model: BaseChatModel,
+        carried: frozenset[str] = frozenset(),
     ) -> tuple[list[Cue], DecisionTrace]:
+        """Let the agent edit one scene's cues; ``carried`` beds play in from earlier."""
         cues: dict[str, Cue] = {c.id: c for c in draft}
         lines = {line.id: line for line in scene.lines}
         span = timeline.scenes[scene.id]
@@ -140,6 +157,7 @@ class SoundDirectorAgent:
             CueType.SFX: style.sfx_per_minute > 0,
         }
         counter = iter(range(1, 1000))
+        shortened: dict[str, dict[str, Cue]] = {}  # bed placed -> beds it cut short, as they were
 
         def search_library(
             type: CueType, mood: str = "", keywords: str = ""
@@ -229,18 +247,30 @@ class SoundDirectorAgent:
                 )
             except ValueError as exc:
                 raise ToolException(str(exc)) from None
+            faded = _fade_out_under(cue, cues, timeline) if type is CueType.MUSIC_BED else {}
+            if faded:
+                shortened[cue_id] = faded
             cues[cue_id] = cue
-            return f"placed {cue_id}"
+            return f"placed {cue_id}" + (
+                f"; {', '.join(faded)} now fade out under it" if faded else ""
+            )
 
         def remove_cue(cue_id: str) -> str:
             """Remove a cue (a drafted one or one you placed) by its id."""
+            if cue_id in carried:
+                raise ToolException(
+                    f"{cue_id} plays from an earlier scene; place a new bed to change the music"
+                )
+            for other, before in shortened.pop(cue_id, {}).items():
+                if other in cues:  # the bed it cut short plays on as it did
+                    cues[other] = before
             if cues.pop(cue_id, None) is None:
                 raise ToolException(f"no cue {cue_id}; current cues: {', '.join(cues) or 'none'}")
             return f"removed {cue_id}"
 
         def list_cues() -> list[dict[str, object]]:
             """List the scene's cues as they stand now."""
-            return [_describe(c) for c in cues.values()]
+            return [_describe(c, c.id in carried) for c in cues.values()]
 
         sfx_limit = int(style.sfx_per_minute * minutes) + 1
 
@@ -278,14 +308,41 @@ class SoundDirectorAgent:
             tools=(search_library, get_scene_timing, place_cue, remove_cue, list_cues),
             max_steps=self.max_steps,
         )
-        task = describe_scene(scene, timeline, library, list(cues.values()), style)
+        task = describe_scene(scene, timeline, library, list(cues.values()), style, carried)
         result = run_agent(spec, model, task)
         return list(cues.values()), result.trace
 
 
-def _describe(cue: Cue) -> dict[str, object]:
+def _plays_into(cue: Cue, at_ms: float, timeline: Timeline) -> bool:
+    """Check whether ``cue`` is a bed that started before ``at_ms`` and plays on past it."""
+    if cue.type is not CueType.MUSIC_BED:
+        return False
+    span = timeline.cue_span(cue)
+    return span.start_ms < at_ms and span.end_ms > at_ms + MAX_BED_OVERLAP_MS
+
+
+def _fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> dict[str, Cue]:
+    """Shorten every bed still playing when ``new`` starts, so it crossfades into ``new``.
+
+    Returns the shortened beds as they were, so removing ``new`` can restore them.
+    """
+    begins = timeline.cue_span(new).start_ms
+    faded: dict[str, Cue] = {}
+    for cue_id, cue in list(cues.items()):
+        if cue.type is not CueType.MUSIC_BED:
+            continue
+        span = timeline.cue_span(cue)
+        if span.start_ms < begins and span.end_ms > begins + BED_CROSSFADE_MS:
+            length = round(begins + BED_CROSSFADE_MS - span.start_ms)
+            cues[cue_id] = cue.model_copy(update={"duration_ms": length})
+            faded[cue_id] = cue
+    return faded
+
+
+def _describe(cue: Cue, carried: bool = False) -> dict[str, object]:
     request = cue.request
     what = request.query if isinstance(request, LibraryRequest) else f"generate: {request.prompt}"
+    extra: dict[str, object] = {"from_earlier_scene": True} if carried else {}
     return {
         "id": cue.id,
         "type": cue.type.value,
@@ -294,11 +351,17 @@ def _describe(cue: Cue) -> dict[str, object]:
         "duration_ms": cue.duration_ms,
         "intensity": cue.intensity,
         "sound": what,
+        **extra,
     }
 
 
 def describe_scene(
-    scene: Scene, timeline: Timeline, library: Library, draft: list[Cue], style: Style
+    scene: Scene,
+    timeline: Timeline,
+    library: Library,
+    draft: list[Cue],
+    style: Style,
+    carried: frozenset[str] = frozenset(),
 ) -> str:
     """Write the task: style limits, the timed lines, the library, and the draft cues."""
     parts = [
@@ -315,5 +378,5 @@ def describe_scene(
     for entry in library.entries():
         parts.append(f"- {entry.id} ({entry.type.value}): {entry.title}; {', '.join(entry.moods)}")
     parts += ["", "Draft cues:"]
-    parts += [str(_describe(c)) for c in draft] or ["(none)"]
+    parts += [str(_describe(c, c.id in carried)) for c in draft] or ["(none)"]
     return "\n".join(parts)

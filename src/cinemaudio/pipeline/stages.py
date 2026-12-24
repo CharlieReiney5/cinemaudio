@@ -16,6 +16,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
+from cinemaudio.agents.trace import DecisionTrace
 from cinemaudio.cache import content_key
 from cinemaudio.casting import fixed_cast
 from cinemaudio.fiction.adapt import build_script, verbatim_problems
@@ -130,9 +131,9 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             if not same_lines(script, split):
                 raise StageError("the scene splitter changed the script's lines")
             ctx.cache.save_model("scenes", key, split)
-            for result in results:
-                if result.trace is not None:
-                    result.trace.write(build / "traces")
+            traces = [r.trace for r in results if r.trace is not None]
+            if traces:  # one file for the whole book, not one per chapter overwriting the last
+                DecisionTrace.merged(traces[0].agent, traces).write(build / "traces")
         scenes = list(split.scenes())
         _publish(build / "script.json", split)
         ctx.report(
