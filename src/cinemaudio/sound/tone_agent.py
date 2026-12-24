@@ -16,6 +16,12 @@ breakpoints). When that history passes :data:`MAX_HISTORY_CHARS`, the conversati
 starts again with a short recap of the last :data:`RECAP_CHAPTERS` chapters, so a long
 novel never outgrows the model's context window.
 
+**Paid once.** Each chapter's answer is cached under its exact prompt (the
+instructions, the history before it and its task). A run that fails partway, or a
+rerun after a later chapter changes, reuses every chapter it already paid for, and
+the history it rebuilds is the same, so the conversation still matches what the
+host has cached.
+
 **Always a plan.** A chapter whose decision is still invalid after its retry falls
 back to the keyword rules, with a note in the stage report, so one bad answer can't
 stop a book-length run. Opt in with ``providers.tone = "<llm spec>"``.
@@ -30,7 +36,7 @@ from pydantic import Field, model_validator
 
 from cinemaudio.agents import AgentError, AgentSpec, run_agent
 from cinemaudio.agents.trace import DecisionTrace
-from cinemaudio.cache import content_key
+from cinemaudio.cache import ContentCache, content_key
 from cinemaudio.schemas import Change, Chapter, Mood, MusicPlan, MusicSegment, Script, Tempo
 from cinemaudio.schemas._base import Id, StrictModel
 from cinemaudio.sound.music import CONFIDENT_SHIFT, MIN_BED_MS, MIN_CHANGE_GAP_MS
@@ -98,6 +104,13 @@ class ChapterToneDecision(StrictModel):
     summary: str = Field(default="", max_length=400)
 
 
+class ChapterTone(StrictModel):
+    """A chapter's planned segments and summary, as cached."""
+
+    segments: list[MusicSegment]
+    summary: str = ""
+
+
 class ToneAgent:
     """A :class:`~cinemaudio.sound.tone.Toner` backed by a chat model."""
 
@@ -109,14 +122,20 @@ class ToneAgent:
         title: str,
         synopsis: str = "",
         cache_breakpoints: bool = False,
+        cache: ContentCache | None = None,
         max_steps: int = 4,
     ) -> None:
-        """Set up the agent; ``cache_breakpoints`` marks prompts for Anthropic's cache."""
+        """Set up the agent.
+
+        ``cache_breakpoints`` marks prompts for Anthropic's prompt cache; ``cache`` keeps
+        each chapter's answer so a resumed run never pays for it twice.
+        """
         self.model = model
         self.model_id = model_id
         self.title = title
         self.synopsis = synopsis
         self.cache_breakpoints = cache_breakpoints
+        self.cache = cache
         self.max_steps = max_steps
 
     def fingerprint(self) -> str:
@@ -133,7 +152,7 @@ class ToneAgent:
 
     def tone(self, script: Script) -> ToneResult:
         """Plan every chapter in one conversation, restarting it when it gets long."""
-        model = self.model()
+        model: BaseChatModel | None = None  # built on the first chapter that isn't cached
         trace = DecisionTrace(agent="tone")
         segments: list[MusicSegment] = []
         notes: list[str] = []
@@ -146,13 +165,27 @@ class ToneAgent:
                 history, size = [], 0
                 recap = summaries[-RECAP_CHAPTERS:]
             task = describe_chapter(chapter, recap)
-            try:
-                planned, summary, steps = self._chapter(chapter, number == 0, task, history, model)
-            except AgentError as exc:
-                planned = _rules_fallback(chapter, number == 0)
-                summary = ""
-                notes.append(f"{chapter.id}: used the keyword rules ({exc})")
-                steps = None
+            key = content_key(
+                VERSION, self.model_id, self.instructions(), [m.content for m in history], task
+            )
+            cached = self.cache.load_model("tone-chapter", key, ChapterTone) if self.cache else None
+            steps = None
+            if cached is not None:
+                planned, summary = cached.segments, cached.summary
+            else:
+                model = model or self.model()
+                try:
+                    planned, summary, steps = self._chapter(
+                        chapter, number == 0, task, history, model
+                    )
+                except AgentError as exc:
+                    planned = _rules_fallback(chapter, number == 0)
+                    summary = ""
+                    notes.append(f"{chapter.id}: used the keyword rules ({exc})")
+                else:
+                    if self.cache is not None:
+                        chapter_tone = ChapterTone(segments=planned, summary=summary)
+                        self.cache.save_model("tone-chapter", key, chapter_tone)
             segments += planned
             if steps is not None:
                 offset = len(trace.steps)

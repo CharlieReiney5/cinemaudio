@@ -1,10 +1,12 @@
 """The LLM tone agent: one cached conversation per book, with a rules fallback."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
+from cinemaudio.cache import ContentCache
 from cinemaudio.config import CastSection, Project
 from cinemaudio.fiction.adapt import build_script
 from cinemaudio.fiction.attribution import RulesAttributor
@@ -214,3 +216,20 @@ def test_context_builds_the_tone_agent(
 
 def test_rules_stay_the_default(project: Project, keys: KeyStore) -> None:
     assert isinstance(RunContext(project, keys=keys).toner, RulesToner)
+
+
+def test_a_resumed_run_pays_only_for_chapters_it_hasnt_done(
+    two_chapters: Script, tmp_path: Path
+) -> None:
+    cache = ContentCache(tmp_path / "cache")
+    first = ScriptedChatModel(replies=[tool_call("submit_decision", **plan_ch01())])
+    with pytest.raises(AssertionError, match="ran out of replies"):  # chapter 2 fails mid-book
+        agent(first, cache=cache).tone(two_chapters)
+    again = ScriptedChatModel(replies=[tool_call("submit_decision", **plan_ch02())])
+    result = agent(again, cache=cache).tone(two_chapters)
+    assert len(again.calls) == 1  # chapter 1 came from the cache
+    assert [s.scene_id for s in result.plan.segments][-1] == "ch02-sc01"
+    # The rebuilt history matches what the first run sent, so the host's cache still fits.
+    assert [m.content for m in again.calls[0][:2]] == [m.content for m in first.calls[0][:2]]
+    nothing_left = ScriptedChatModel(replies=[])
+    assert agent(nothing_left, cache=cache).tone(two_chapters).plan == result.plan

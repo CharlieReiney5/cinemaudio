@@ -13,7 +13,7 @@ from cinemaudio.keys import KeyStore, MissingKeyError
 from cinemaudio.providers import SCRIPT_LLMS, VOICES, ProviderContext, ProviderError, kokoro
 from cinemaudio.providers.base import Registry
 from cinemaudio.providers.fake import FakeVoice
-from cinemaudio.providers.llm import LangChainScriptLLM
+from cinemaudio.providers.llm import LangChainScriptLLM, url_problem
 
 
 def context(keys: KeyStore, tmp_path: Path, **settings: Any) -> ProviderContext:
@@ -242,3 +242,28 @@ def test_compatible_host_needs_its_own_key(keys: KeyStore, tmp_path: Path) -> No
     llm = SCRIPT_LLMS.create("deepseek:deepseek-chat", context(keys, tmp_path))
     with pytest.raises(MissingKeyError, match="cinemaudio keys set deepseek"):
         llm.chat_model()
+
+
+@pytest.mark.parametrize(
+    ("url", "ok"),
+    [
+        ("https://api.moonshot.ai/v1", True),
+        ("http://localhost:8000/v1", True),
+        ("http://127.0.0.1:1234/v1", True),
+        ("http://[::1]:8000/v1", True),
+        ("http://my-gpu-box.lan:8000/v1", False),
+        ("http://203.0.113.9/v1", False),
+        ("ftp://example.com/v1", False),
+        ("api.example.com/v1", False),
+    ],
+)
+def test_keys_only_travel_encrypted(url: str, ok: bool) -> None:
+    assert (url_problem(url) is None) is ok
+
+
+def test_a_plain_http_host_is_refused(keys: KeyStore, tmp_path: Path) -> None:
+    ctx = ProviderContext(
+        keys=keys, cache_dir=tmp_path, settings={"base_url": "http://gateway.example.com/v1"}
+    )
+    with pytest.raises(ProviderError, match="would send your key unencrypted"):
+        SCRIPT_LLMS.create("openai_compatible:my-model", ctx)

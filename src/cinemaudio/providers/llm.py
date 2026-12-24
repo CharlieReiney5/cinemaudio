@@ -18,7 +18,9 @@ Each keeps its own key (``cinemaudio keys set kimi``). Model names change often 
 these hosts, so their specs must name one: there is no default to go stale.
 """
 
+import ipaddress
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from cinemaudio.keys import KeyStore
 from cinemaudio.providers.base import SCRIPT_LLMS, ProviderContext, ProviderError
@@ -96,6 +98,31 @@ def _factory(provider: str) -> None:
         return LangChainScriptLLM(provider, context.model or DEFAULT_MODELS[provider], context.keys)
 
 
+def url_problem(url: str) -> str | None:
+    """Say why ``url`` can't carry an API key, or return ``None`` if it can.
+
+    The key travels in a header, so it needs ``https://``. Plain ``http://`` is fine
+    only for a server on this machine (``localhost`` or a loopback address), like a
+    local vLLM or LM Studio, where nothing crosses the network.
+    """
+    parts = urlsplit(url)
+    if parts.scheme == "https" and parts.hostname:
+        return None
+    if parts.scheme != "http" or not parts.hostname:
+        return f"{url!r} isn't an https:// address"
+    if parts.hostname == "localhost" or parts.hostname.endswith(".localhost"):
+        return None
+    try:
+        if ipaddress.ip_address(parts.hostname).is_loopback:
+            return None
+    except ValueError:
+        pass
+    return (
+        f"{url!r} would send your key unencrypted; use https://, "
+        "or http:// only for a server on this machine (localhost)"
+    )
+
+
 def _compatible_factory(provider: str, default_url: str | None) -> None:
     @SCRIPT_LLMS.register(provider)
     def create(context: ProviderContext) -> LangChainScriptLLM:
@@ -105,11 +132,13 @@ def _compatible_factory(provider: str, default_url: str | None) -> None:
                 "see the host's model list for current names"
             )
         url = context.settings.get("base_url", default_url)
-        if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+        if not isinstance(url, str) or not url:
             raise ProviderError(
                 f"{provider} needs its address: set base_url under [settings.{provider}] "
                 "in cinemaudio.toml (an https:// URL ending in /v1 for most hosts)"
             )
+        if problem := url_problem(url):
+            raise ProviderError(f"base_url for {provider}: {problem}")
         return LangChainScriptLLM(
             provider, context.model, context.keys, base_url=url, client="openai"
         )

@@ -113,6 +113,7 @@ class RunContext:
             title=project.title,
             synopsis=project.synopsis,
             cache_breakpoints=llm.name == "anthropic",
+            cache=self.cache,
         )
 
     @cached_property
