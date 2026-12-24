@@ -128,7 +128,29 @@ def test_keys_file_fallback_and_env_note(
     assert "OPENAI_API_KEY is still set in your environment" in capsys.readouterr().out
 
 
-def test_keys_rejects_bad_input(keys: KeyStore, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_keys_rejects_bad_input(
+    keys: KeyStore, capsys: CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
-    with pytest.raises(ValueError, match="empty"):
-        main(["keys", "set", "openai", "--stdin"], keys=keys)
+    assert main(["keys", "set", "openai", "--stdin"], keys=keys) == 1
+    assert capsys.readouterr().err == "error: the key is empty\n"
+    assert main(["keys", "remove", "OpenAI"], keys=keys) == 1
+    assert "error: invalid provider name 'OpenAI'" in capsys.readouterr().err
+
+
+def test_unexpected_errors_are_scrubbed_too(
+    project_dir: Path, keys: KeyStore, capsys: CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PRV-9: a provider SDK's own error (not one of ours) can echo the key it was given."""
+    keys.set("anthropic", "sk-ant-LEAKY")
+
+    def provider_failure(ctx: object, *, fresh: bool) -> None:
+        key = keys.require("anthropic")
+        raise RuntimeError(f"401 Unauthorized: invalid x-api-key {key}")
+
+    monkeypatch.setattr("cinemaudio.cli.run_project", provider_failure)
+    assert main(["run", str(project_dir)], keys=keys) == 1
+    err = capsys.readouterr().err
+    assert "sk-ant-LEAKY" not in err
+    assert "RuntimeError: 401 Unauthorized: invalid x-api-key [redacted]" in err
+    assert "run again to resume" in err

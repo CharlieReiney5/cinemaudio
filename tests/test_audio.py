@@ -14,6 +14,7 @@ from cinemaudio.audio import (
     measure,
     read_wav,
     silence,
+    wav_duration_ms,
     write_wav,
 )
 
@@ -44,6 +45,12 @@ def test_wav_round_trip(tmp_path: Path) -> None:
     clip = tone(100)
     write_wav(tmp_path / "a" / "t.wav", clip)
     assert read_wav(tmp_path / "a" / "t.wav") == clip
+
+
+def test_wav_duration_comes_from_the_header(tmp_path: Path) -> None:
+    clip = AudioClip(bytes(2 * 1234), RATE)  # 51.4 ms: not a whole number
+    write_wav(tmp_path / "t.wav", clip)
+    assert wav_duration_ms(tmp_path / "t.wav") == clip.duration_ms == 51
 
 
 def test_join_adds_gaps_and_checks_rates() -> None:

@@ -10,7 +10,9 @@ the same bounded loop:
 3. When it calls ``submit_decision``, validate the arguments against the decision
    model. If they're invalid, send the validation error back once; a second invalid
    decision fails the run. A reply with no tool call gets one nudge of its own, so
-   it never uses up the decision's retry.
+   it never uses up the decision's retry. A call whose arguments weren't valid JSON
+   is answered with the parse error, like any other tool error (for
+   ``submit_decision`` it counts as an invalid decision).
 4. Stop with an error if it hasn't decided within ``max_steps`` model turns.
 
 Agents change nothing directly: tools return values, and the decision is returned to
@@ -25,6 +27,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     BaseMessage,
     HumanMessage,
+    InvalidToolCall,
     SystemMessage,
     ToolCall,
     ToolMessage,
@@ -103,10 +106,20 @@ def run_agent[D: BaseModel](spec: AgentSpec[D], model: BaseChatModel, task: str)
         messages.append(reply)
         reason = str(reply.text)
 
-        if not reply.tool_calls:
+        if not reply.tool_calls and not reply.invalid_tool_calls:
             nudges_left = _spend_retry(nudges_left, spec.name, "replied without a tool call")
             messages.append(HumanMessage(f"Call a tool, or call `{SUBMIT_DECISION}` to finish."))
             continue
+
+        # Every call the model made needs an answer, or the provider rejects the next
+        # request: chat APIs require a result for each tool call id in the history.
+        for bad in reply.invalid_tool_calls:
+            call = _as_call(bad)
+            problem = f"arguments weren't valid JSON: {bad.get('error') or bad.get('args')}"
+            trace.steps.append(_step(step, call, problem, reason, error=True))
+            messages.append(_tool_message(call, f"Error: {problem}", error=True))
+            if call["name"] == SUBMIT_DECISION:
+                retries_left = _spend_retry(retries_left, spec.name, f"invalid decision: {problem}")
 
         for call in reply.tool_calls:
             if call["name"] == SUBMIT_DECISION:
@@ -158,6 +171,12 @@ def _call_tool(tools: dict[str, BaseTool], call: ToolCall) -> tuple[str, bool]:
     except (ValidationError, ToolException) as exc:
         return f"Error: {exc}", True
     return _to_text(output), False
+
+
+def _as_call(bad: InvalidToolCall) -> ToolCall:
+    """Turn a malformed call into a :class:`ToolCall` with no arguments, to answer it."""
+    name = bad.get("name") or "unknown"
+    return ToolCall(name=name, args={}, id=bad.get("id") or name, type="tool_call")
 
 
 def _to_text(value: object) -> str:

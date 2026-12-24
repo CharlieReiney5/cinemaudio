@@ -2,12 +2,15 @@
 
 ``cinemaudio init`` writes a project file, ``cinemaudio run`` turns it into audio, and
 ``cinemaudio keys`` saves API keys in the OS keychain (PRV-4, PRV-8). Every error a
-user can cause is printed as one line, with any API key scrubbed out (PRV-9).
+user can cause is printed as one line, with any API key scrubbed out (PRV-9). Any
+other failure (a provider SDK's HTTP error, or a bug) prints its traceback, scrubbed
+the same way, because an SDK error can echo request details.
 """
 
 import argparse
 import getpass
 import sys
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -18,7 +21,7 @@ from cinemaudio.audio import AudioError
 from cinemaudio.casting import CastingError
 from cinemaudio.config import ConfigError, Project, write_template
 from cinemaudio.ingest import IngestError
-from cinemaudio.keys import KeySource, KeyStore, MissingKeyError, env_var
+from cinemaudio.keys import KeyInputError, KeySource, KeyStore, MissingKeyError, env_var
 from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.run import RunOutcome, run_project
 from cinemaudio.pipeline.stages import StageError
@@ -33,6 +36,7 @@ USER_ERRORS = (
     MissingKeyError,
     ProviderError,
     StageError,
+    KeyInputError,
 )
 """Errors that mean "fix your project or setup", not "cinemaudio has a bug"."""
 
@@ -88,6 +92,9 @@ def main(argv: Sequence[str] | None = None, *, keys: KeyStore | None = None) -> 
     except KeyboardInterrupt:
         _error("stopped; run the same command again to resume")
         return 130
+    except Exception:
+        print(store.redact(traceback.format_exc()), end="", file=sys.stderr)
+        return 1
 
 
 def _error(message: str) -> None:
@@ -125,7 +132,7 @@ def _run(args: argparse.Namespace, keys: KeyStore) -> int:
     print(f"Adapting {project.config.project.title!r}", file=sys.stderr)
     try:
         outcome = run_project(ctx, fresh=args.fresh)
-    except USER_ERRORS:
+    except Exception:  # every finished stage is checkpointed, whatever went wrong
         _progress("progress is saved; fix the problem and run again to resume")
         raise
     _summarize(outcome, project)
