@@ -34,6 +34,8 @@ CONFIDENT_SHIFT = 0.6
 """A gradual shift changes the music only at this confidence or more."""
 SUDDEN = frozenset({Change.SCENE_BREAK, Change.REVEAL, Change.ATTACK})
 """Changes that are allowed whatever their confidence."""
+MAX_BED_OVERLAP_MS = 5_000
+"""Two beds may overlap this long, for a crossfade; any longer and both are playing."""
 DEFAULT_ENERGY = 3
 """The energy assumed for a library bed that doesn't say."""
 
@@ -157,7 +159,15 @@ def bed_problems(starts: Sequence[tuple[str, float, float]], length_ms: float) -
     """
     beds = sorted(starts, key=lambda b: b[1])
     problems = []
+    playing: tuple[str, float] | None = None  # the bed that ends last so far, and its end
     for index, (cue_id, start, end) in enumerate(beds):
+        if playing is not None and playing[1] - start > MAX_BED_OVERLAP_MS:
+            problems.append(
+                f"{cue_id} and {playing[0]} play together for {(playing[1] - start) / 1000:.0f} s; "
+                "a new bed should start as the one before fades out"
+            )
+        if playing is None or end > playing[1]:
+            playing = (cue_id, end)
         reaches_end = end >= length_ms
         if end - start < MIN_BED_MS and not (reaches_end and start <= 0):
             problems.append(

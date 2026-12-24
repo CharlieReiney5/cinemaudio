@@ -294,3 +294,14 @@ def test_context_builds_the_scene_agent_for_an_llm_spec(project: Project, keys: 
     )
     ctx = RunContext(Project(root=project.root, config=config), keys=keys)
     assert ctx.splitter.fingerprint().startswith("scene-agent/1/")
+
+
+def test_traces_from_several_chapters_merge_into_one() -> None:
+    from cinemaudio.agents.trace import DecisionTrace, TraceStep
+
+    def trace(*tools: str) -> DecisionTrace:
+        steps = [TraceStep(step=i + 1, tool=t, args={}, result="ok") for i, t in enumerate(tools)]
+        return DecisionTrace(agent="scene_splitter", steps=steps)
+
+    merged = DecisionTrace.merged("scene_splitter", [trace("a", "b"), trace("c")])
+    assert [(s.step, s.tool) for s in merged.steps] == [(1, "a"), (2, "b"), (3, "c")]
