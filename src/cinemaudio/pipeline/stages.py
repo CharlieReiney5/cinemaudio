@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from cinemaudio.cache import content_key
 from cinemaudio.casting import fixed_cast
 from cinemaudio.fiction.adapt import build_script, verbatim_problems
+from cinemaudio.fiction.scenes import same_lines, split_script
 from cinemaudio.fiction.segment import segment_chapter
 from cinemaudio.ingest import ingest_txt
 from cinemaudio.mix import LEAD_IN_MS, mix, pauses
@@ -26,7 +27,7 @@ from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.state import ProjectState, Stage
 from cinemaudio.render import render_script
 from cinemaudio.review import review
-from cinemaudio.schemas import CueSheet, GenerateRequest, Script
+from cinemaudio.schemas import CueSheet, GenerateRequest, MusicPlan, Script
 from cinemaudio.sound.assets import resolve_assets
 from cinemaudio.sound.credits import credits_markdown
 from cinemaudio.sound.timeline import Timeline
@@ -35,7 +36,9 @@ StateUpdate = dict[str, Any]
 """A partial update: only the ``ProjectState`` fields a stage changed."""
 
 ADAPT_VERSION = "1"
-SCORE_VERSION = "1"
+SCENES_VERSION = "1"
+TONE_VERSION = "1"
+SCORE_VERSION = "2"
 
 
 class StageError(RuntimeError):
@@ -115,6 +118,44 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
         """Nonfiction (Host + Expert) arrives in Phase 3."""
         raise StageError("nonfiction adaptation isn't built yet (Phase 3)")
 
+    def segment_scenes(state: ProjectState) -> StateUpdate:
+        """Cut each chapter into scenes. Lines are only regrouped, never changed."""
+        script = _need(state.script, "script")
+        sources = {c.id: c for c in _need(state.source, "source").chapters}
+        splitter = ctx.splitter
+        key = content_key(SCENES_VERSION, script, list(sources.values()), splitter.fingerprint())
+        split = ctx.cache.load_model("scenes", key, Script)
+        if split is None:
+            split, results = split_script(script, sources, splitter)
+            if not same_lines(script, split):
+                raise StageError("the scene splitter changed the script's lines")
+            ctx.cache.save_model("scenes", key, split)
+            for result in results:
+                if result.trace is not None:
+                    result.trace.write(build / "traces")
+        scenes = list(split.scenes())
+        _publish(build / "script.json", split)
+        ctx.report(
+            f"scenes: {len(scenes)} in {len(split.chapters)} chapter(s) ({splitter.fingerprint()})"
+        )
+        return {"script": split, "completed": [Stage.SEGMENT_SCENES]}
+
+    def tone(state: ProjectState) -> StateUpdate:
+        """Write the music plan: what each scene, and each turn inside one, should sound like."""
+        script = _need(state.script, "script")
+        toner = ctx.toner
+        key = content_key(TONE_VERSION, script, toner.fingerprint())
+        plan = ctx.cache.load_model("tone", key, MusicPlan)
+        if plan is None:
+            result = toner.tone(script)
+            plan = result.plan
+            plan.check_against(script)
+            ctx.cache.save_model("tone", key, plan)
+            result.trace.write(build / "traces")
+        _publish(build / "music-plan.json", plan)
+        ctx.report(f"tone: {len(plan.segments)} music segments ({toner.fingerprint()})")
+        return {"music_plan": plan, "completed": [Stage.TONE]}
+
     def cast(state: ProjectState) -> StateUpdate:
         """Give every character its fixed voice."""
         script = _need(state.script, "script")
@@ -142,9 +183,11 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             ctx.report(f"score: using your cue sheet {config.sound.cues}")
         else:
             director = ctx.director
+            plan = _need(state.music_plan, "music plan")
             key = content_key(
                 SCORE_VERSION,
                 script,
+                plan,
                 [(r.key, r.duration_ms) for r in state.renders],
                 gaps,
                 director.fingerprint(),
@@ -156,7 +199,7 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
                 timeline = Timeline.build(
                     script, [r.duration_ms for r in state.renders], gaps, LEAD_IN_MS
                 )
-                result = director.score(script, timeline, ctx.library, style)
+                result = director.score(script, timeline, ctx.library, style, plan)
                 cue_sheet = result.cue_sheet
                 cue_sheet.check_anchors(script)
                 ctx.cache.save_model("score", key, cue_sheet)
@@ -241,6 +284,8 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
         Stage.INGEST: ingest,
         Stage.ADAPT_FICTION: adapt_fiction,
         Stage.ADAPT_NONFICTION: adapt_nonfiction,
+        Stage.SEGMENT_SCENES: segment_scenes,
+        Stage.TONE: tone,
         Stage.CAST: cast,
         Stage.RENDER: render,
         Stage.SCORE: score,

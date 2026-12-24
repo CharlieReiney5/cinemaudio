@@ -27,6 +27,7 @@ from cinemaudio.schemas import (
     CueType,
     GenerateRequest,
     LibraryRequest,
+    MusicPlan,
     Scene,
     Script,
 )
@@ -34,10 +35,11 @@ from cinemaudio.schemas._base import StrictModel, Tag
 from cinemaudio.sound.assets import generator_kind
 from cinemaudio.sound.director import RulesDirector, ScoreResult, repeated_effects
 from cinemaudio.sound.library import Library, LibraryError
+from cinemaudio.sound.music import MIN_BED_MS, MIN_CHANGE_GAP_MS, bed_problems
 from cinemaudio.sound.style import Style
 from cinemaudio.sound.timeline import ONE_SHOTS, SPOT_EFFECT_MAX_MS, SPOT_EFFECT_MS, Timeline
 
-INSTRUCTIONS = """\
+INSTRUCTIONS = f"""\
 You are the sound director for a full-cast audio drama. For one scene, decide the
 music beds, ambience, spot effects and stingers. Sound must serve the story and
 never cover the words: fewer, well-placed cues beat many.
@@ -46,15 +48,19 @@ You get the scene's lines with their start times, the library's sounds, and a dr
 cue list from a rule-based pass. Keep what works, then fix what doesn't with your
 tools: move a cue to the word that causes the sound (`at_text`), swap a sound for a
 better one (`search_library`), remove cues that don't fit, and add any the rules
-missed. Keep a music bed under the dialogue for most of the scene; beds and ambience
-usually run to the end of the scene (`until_scene_end`). The library is small, so
-never use the same spot effect twice within 90 seconds. Spot effects and stingers
+missed. Keep a music bed under the dialogue for most of the scene. A drafted bed
+may carry on from an earlier scene or into the next one; leave it running unless
+the music should change here. Every bed plays at least {MIN_BED_MS // 1000} seconds, and
+the music changes at most once every {MIN_CHANGE_GAP_MS // 1000} seconds; your decision
+is checked against both. Ambience usually runs to the end of the scene
+(`until_scene_end`). The library is small, so never use the same spot effect twice
+within 90 seconds. Spot effects and stingers
 play once and last 10 seconds at most. A `prompt` generates a new sound and costs the
 user money: prefer a library `sound`, and generate at most 3 per scene.
 Then submit a one-sentence summary of your sound design for the scene.
 """
 
-VERSION = "3"
+VERSION = "4"
 MAX_GENERATED_PER_SCENE = 3
 """Generated sounds cost money, so the agent may ask for only a few per scene."""
 
@@ -89,10 +95,15 @@ class SoundDirectorAgent:
         return f"sound-agent/{VERSION}/{self.model_id}/{can}"
 
     def score(
-        self, script: Script, timeline: Timeline, library: Library, style: Style
+        self,
+        script: Script,
+        timeline: Timeline,
+        library: Library,
+        style: Style,
+        plan: MusicPlan | None = None,
     ) -> ScoreResult:
-        """Start from the rules draft, then let the agent edit each scene."""
-        draft = RulesDirector().score(script, timeline, library, style)
+        """Start from the rules draft (which follows ``plan``), then edit each scene."""
+        draft = RulesDirector().score(script, timeline, library, style, plan)
         trace = DecisionTrace(agent="sound_director")
         if not style.any_sound:
             return ScoreResult(draft.cue_sheet, trace)
@@ -250,6 +261,14 @@ class SoundDirectorAgent:
                     )
                 if repeats := repeated_effects([*earlier, *cues.values()], timeline):
                     raise ValueError("; ".join(repeats))
+                beds = [
+                    (c.id, span.start_ms, span.end_ms)
+                    for c in [*earlier, *cues.values()]
+                    if c.type is CueType.MUSIC_BED
+                    for span in [timeline.cue_span(c)]
+                ]
+                if problems := bed_problems(beds, timeline.length_ms):
+                    raise ValueError("; ".join(problems))
                 return self
 
         spec = AgentSpec(

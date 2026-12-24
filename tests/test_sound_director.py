@@ -17,18 +17,19 @@ from cinemaudio.schemas import (
     GenerateRequest,
     LibraryRequest,
     LineKind,
+    Mood,
     Script,
 )
 from cinemaudio.sound.agent import SoundDirectorAgent, describe_scene
 from cinemaudio.sound.director import (
     SFX_REPEAT_GAP_MS,
     RulesDirector,
-    mood_scores,
     repeated_effects,
 )
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import STYLES, StyleName
 from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Timeline
+from cinemaudio.sound.tone import mood_scores
 from cinemaudio.testing import ScriptedChatModel, tool_call
 
 MS_PER_CHAR = 65
@@ -277,9 +278,9 @@ def test_agent_keeps_one_shots_short_and_generated_sounds_few(baker_street: Scri
 
 def test_mood_words() -> None:
     found = mood_scores("A strange, curious note. Then a scream!")
-    assert found["intrigue"] == ["strange", "curious", "note"]
-    assert found["tense"] == ["scream"]
-    assert found["somber"] == []
+    assert found[Mood.INTRIGUE] == ["strange", "curious", "note"]
+    assert found[Mood.TENSE] == ["scream"]
+    assert found[Mood.SOMBER] == []
 
 
 # ------------------------------------------------------------------ agent

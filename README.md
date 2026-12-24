@@ -32,9 +32,13 @@ it, and lines that were already spoken are reused from the cache. `--fresh` star
 
 ### Sound
 
-A sound director places cues on the script after the lines are spoken, so effects land on
-the words they belong to: a music bed that follows the scene's mood, ambience for the
-setting, stingers at turns, and spot effects ("a sharp knock", "the clang of the bell").
+Each chapter is first cut into scenes (at `* * *` markers, section headings, and jumps in
+time or place), and each scene gets a music plan (`build/music-plan.json`): its tone, mood
+and energy, and where the tone turns. A sound director then places cues on the script
+after the lines are spoken, so effects land on the words they belong to: a music bed that
+follows the plan, ambience for the setting, stingers at turns, and spot effects ("a sharp
+knock", "the clang of the bell"). The music changes only at a scene break or a real turn,
+and never more than once every 30 seconds.
 The mixer ducks everything under speech and the review report checks that dialogue stays
 clear. Every cue is written to `build/cues.json`, which you can edit by hand.
 

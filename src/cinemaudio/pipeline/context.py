@@ -12,6 +12,8 @@ from functools import cached_property
 from cinemaudio.cache import ContentCache
 from cinemaudio.config import Project
 from cinemaudio.fiction.attribution import Attributor, RulesAttributor
+from cinemaudio.fiction.scene_agent import SceneAgent
+from cinemaudio.fiction.scenes import RulesSceneSplitter, SceneSplitter
 from cinemaudio.fiction.scriptwriter import ScriptwriterAgent
 from cinemaudio.keys import KeyStore
 from cinemaudio.providers import (
@@ -27,6 +29,7 @@ from cinemaudio.sound.agent import SoundDirectorAgent
 from cinemaudio.sound.director import RulesDirector, SoundDirector
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import STYLES, Style, StyleName
+from cinemaudio.sound.tone import RulesToner, Toner
 
 RULES = "rules"
 LIBRARY = "library"
@@ -46,6 +49,7 @@ class RunContext:
     voice_override: VoiceProvider | None = None
     attributor_override: Attributor | None = None
     director_override: SoundDirector | None = None
+    splitter_override: SceneSplitter | None = None
     style_override: StyleName | None = None
 
     @cached_property
@@ -79,6 +83,22 @@ class RunContext:
             return RulesAttributor()
         llm = SCRIPT_LLMS.create(spec, self._provider_context(spec))
         return ScriptwriterAgent(llm.chat_model, llm.fingerprint())
+
+    @cached_property
+    def splitter(self) -> SceneSplitter:
+        """Rules by default; the scene agent when an LLM is configured."""
+        if self.splitter_override is not None:
+            return self.splitter_override
+        spec = self.project.config.providers.scenes
+        if spec == RULES:
+            return RulesSceneSplitter()
+        llm = SCRIPT_LLMS.create(spec, self._provider_context(spec))
+        return SceneAgent(llm.chat_model, llm.fingerprint())
+
+    @cached_property
+    def toner(self) -> Toner:
+        """The keyword toner; the LLM toner arrives with the next phase of the score."""
+        return RulesToner()
 
     @cached_property
     def style(self) -> Style:

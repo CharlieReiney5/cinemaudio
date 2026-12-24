@@ -8,7 +8,15 @@ from cinemaudio.pipeline import ProjectState, Stage, StateUpdate, compile_pipeli
 from cinemaudio.pipeline.stages import placeholder
 from cinemaudio.schemas import Mode
 
-SHARED_TAIL = [Stage.CAST, Stage.RENDER, Stage.SCORE, Stage.MIX, Stage.REVIEW]
+SHARED_TAIL = [
+    Stage.SEGMENT_SCENES,
+    Stage.TONE,
+    Stage.CAST,
+    Stage.RENDER,
+    Stage.SCORE,
+    Stage.MIX,
+    Stage.REVIEW,
+]
 
 
 def _state(mode: Mode) -> ProjectState:
