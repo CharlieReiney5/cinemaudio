@@ -58,6 +58,138 @@ loop = true
 energy = 2
 tempo = "slow"
 
+[[assets]]
+id = "bed_calm"
+recipe = "bed_calm"
+type = "music_bed"
+title = "Still pad in C major"
+moods = ["calm", "peaceful", "quiet", "reflective"]
+tags = ["pad", "bell", "still"]
+loop = true
+energy = 1
+tempo = "slow"
+
+[[assets]]
+id = "bed_calm_flow"
+recipe = "bed_calm_flow"
+type = "music_bed"
+title = "Slow arpeggio in G major"
+moods = ["calm", "hopeful", "gentle"]
+tags = ["arpeggio", "pluck", "pad"]
+loop = true
+energy = 2
+tempo = "slow"
+
+[[assets]]
+id = "bed_warm_lift"
+recipe = "bed_warm_lift"
+type = "music_bed"
+title = "Fireside strings with a light pulse"
+moods = ["warm", "friendly", "hopeful", "cheerful"]
+tags = ["strings", "pizzicato", "pulse"]
+loop = true
+energy = 3
+tempo = "medium"
+
+[[assets]]
+id = "bed_playful"
+recipe = "bed_playful"
+type = "music_bed"
+title = "Staccato plucks in F major"
+moods = ["playful", "comic", "light", "witty"]
+tags = ["pizzicato", "staccato", "bouncy"]
+loop = true
+energy = 3
+tempo = "medium"
+
+[[assets]]
+id = "bed_playful_bright"
+recipe = "bed_playful_bright"
+type = "music_bed"
+title = "Quick figure in C major with bells"
+moods = ["playful", "cheerful", "mischief", "lively"]
+tags = ["pizzicato", "bells", "quick"]
+loop = true
+energy = 4
+tempo = "fast"
+
+[[assets]]
+id = "bed_romantic"
+recipe = "bed_romantic"
+type = "music_bed"
+title = "Lush strings in E-flat major"
+moods = ["romantic", "tender", "longing", "love"]
+tags = ["strings", "vibrato", "lush"]
+loop = true
+energy = 2
+tempo = "slow"
+
+[[assets]]
+id = "bed_romantic_swell"
+recipe = "bed_romantic_swell"
+type = "music_bed"
+title = "Strings with a singing top line"
+moods = ["romantic", "yearning", "hopeful"]
+tags = ["strings", "melody", "swell"]
+loop = true
+energy = 3
+tempo = "medium"
+
+[[assets]]
+id = "bed_intrigue_low"
+recipe = "bed_intrigue_low"
+type = "music_bed"
+title = "Hushed A minor with slow plucks"
+moods = ["intrigue", "mystery", "secret", "curious"]
+tags = ["pad", "pluck", "hushed"]
+loop = true
+energy = 2
+tempo = "slow"
+
+[[assets]]
+id = "bed_tense_low"
+recipe = "bed_tense_low"
+type = "music_bed"
+title = "Breathing drone"
+moods = ["tense", "dread", "unease", "suspense"]
+tags = ["drone", "low", "cluster"]
+loop = true
+energy = 3
+tempo = "slow"
+
+[[assets]]
+id = "bed_action"
+recipe = "bed_action"
+type = "music_bed"
+title = "Driving ostinato in D minor"
+moods = ["action", "chase", "pursuit", "urgent"]
+tags = ["ostinato", "drums", "driving"]
+loop = true
+energy = 4
+tempo = "fast"
+
+[[assets]]
+id = "bed_action_peak"
+recipe = "bed_action_peak"
+type = "music_bed"
+title = "Full-tilt pursuit with tremolo strings"
+moods = ["action", "fight", "climax", "danger"]
+tags = ["ostinato", "drums", "tremolo"]
+loop = true
+energy = 5
+tempo = "fast"
+
+[[assets]]
+id = "bed_somber_deep"
+recipe = "bed_somber_deep"
+type = "music_bed"
+title = "Very slow, low B-flat minor"
+moods = ["somber", "grief", "mourning", "grave"]
+tags = ["strings", "pad", "low"]
+loop = true
+energy = 1
+tempo = "slow"
+
 # ------------------------------------------------------------------ stingers
 
 [[assets]]

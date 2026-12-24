@@ -15,6 +15,13 @@ the same bounded loop:
    ``submit_decision`` it counts as an invalid decision).
 4. Stop with an error if it hasn't decided within ``max_steps`` model turns.
 
+``history`` puts earlier turns between the instructions and the task, so a stage
+that calls an agent once per chapter can show it the chapters before. Built the same
+way every time, it makes each call's prompt start with the previous call's prompt,
+which is what lets providers bill the repeated part at their cheaper cached rate.
+``cache_breakpoints`` also marks the instructions and the task for providers that
+cache only marked prefixes (Anthropic); others cache matching prefixes on their own.
+
 Agents change nothing directly: tools return values, and the decision is returned to
 the calling stage, which decides what goes into the project state.
 """
@@ -84,19 +91,28 @@ class AgentResult[D: BaseModel]:
     trace: DecisionTrace
 
 
-def run_agent[D: BaseModel](spec: AgentSpec[D], model: BaseChatModel, task: str) -> AgentResult[D]:
+def run_agent[D: BaseModel](
+    spec: AgentSpec[D],
+    model: BaseChatModel,
+    task: str,
+    *,
+    history: Sequence[BaseMessage] = (),
+    cache_breakpoints: bool = False,
+) -> AgentResult[D]:
     """Run ``spec`` on ``task`` with ``model`` and return its validated decision."""
     tools = {tool.name: tool for tool in map(_as_tool, spec.tools)}
     if SUBMIT_DECISION in tools:
         raise ValueError(f"{SUBMIT_DECISION!r} is reserved for the agent's decision")
     bound = model.bind_tools([*tools.values(), _decision_tool(spec.decision)])
 
+    system = (
+        f"{spec.instructions}\n\n"
+        f"When you are done, call `{SUBMIT_DECISION}` once with your final decision."
+    )
     messages: list[BaseMessage] = [
-        SystemMessage(
-            f"{spec.instructions}\n\n"
-            f"When you are done, call `{SUBMIT_DECISION}` once with your final decision."
-        ),
-        HumanMessage(task),
+        SystemMessage(_cached(system) if cache_breakpoints else system),
+        *history,
+        HumanMessage(_cached(task) if cache_breakpoints else task),
     ]
     trace = DecisionTrace(agent=spec.name)
     retries_left, nudges_left = DECISION_RETRIES, NUDGES
@@ -138,6 +154,11 @@ def run_agent[D: BaseModel](spec: AgentSpec[D], model: BaseChatModel, task: str)
             messages.append(_tool_message(call, result, error=error))
 
     raise AgentStepLimitError(f"{spec.name} made no decision within {spec.max_steps} steps")
+
+
+def _cached(text: str) -> list[str | dict[Any, Any]]:
+    """Text as one content block marked as a cache breakpoint (Anthropic's format)."""
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
 def _as_tool(func: Callable[..., Any]) -> BaseTool:

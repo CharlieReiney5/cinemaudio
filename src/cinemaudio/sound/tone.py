@@ -14,7 +14,7 @@ density of mood words sets the energy.
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from cinemaudio.agents.trace import DecisionTrace, TraceStep
@@ -101,6 +101,8 @@ class ToneResult:
 
     plan: MusicPlan
     trace: DecisionTrace
+    notes: list[str] = field(default_factory=list)
+    """Anything a person should know, like a chapter that fell back to the rules."""
 
 
 class Toner(Protocol):

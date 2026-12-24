@@ -30,6 +30,7 @@ from cinemaudio.sound.director import RulesDirector, SoundDirector
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import STYLES, Style, StyleName
 from cinemaudio.sound.tone import RulesToner, Toner
+from cinemaudio.sound.tone_agent import ToneAgent
 
 RULES = "rules"
 LIBRARY = "library"
@@ -50,6 +51,7 @@ class RunContext:
     attributor_override: Attributor | None = None
     director_override: SoundDirector | None = None
     splitter_override: SceneSplitter | None = None
+    toner_override: Toner | None = None
     style_override: StyleName | None = None
 
     @cached_property
@@ -97,8 +99,21 @@ class RunContext:
 
     @cached_property
     def toner(self) -> Toner:
-        """The keyword toner; the LLM toner arrives with the next phase of the score."""
-        return RulesToner()
+        """Rules by default; the tone agent when an LLM is configured."""
+        if self.toner_override is not None:
+            return self.toner_override
+        spec = self.project.config.providers.tone
+        if spec == RULES:
+            return RulesToner()
+        llm = SCRIPT_LLMS.create(spec, self._provider_context(spec))
+        project = self.project.config.project
+        return ToneAgent(
+            llm.chat_model,
+            llm.fingerprint(),
+            title=project.title,
+            synopsis=project.synopsis,
+            cache_breakpoints=llm.name == "anthropic",
+        )
 
     @cached_property
     def style(self) -> Style:

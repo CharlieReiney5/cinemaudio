@@ -128,16 +128,35 @@ def test_plan_must_fit_the_script() -> None:
 # ------------------------------------------------------------------ matching
 
 
-def test_pick_bed_uses_mood_then_the_nearest_mood() -> None:
+def test_pick_bed_uses_mood_then_the_nearest_mood(tmp_path: Path) -> None:
     script = script_of([CALM])
-    library = Library()
-    somber = pick_bed(library, segment(script, 0, Mood.SOMBER, Change.START))
-    assert somber is not None
-    assert somber.entry.id == "bed_somber"
-    romantic = pick_bed(library, segment(script, 0, Mood.ROMANTIC, Change.START))
-    assert romantic is not None
-    assert romantic.entry.id == "bed_warm"
-    assert "nearest to romantic" in romantic.why
+    romantic = segment(script, 0, Mood.ROMANTIC, Change.START)
+    pick = pick_bed(Library(), romantic)
+    assert pick is not None
+    assert pick.entry.id == "bed_romantic"
+    manifest = tmp_path / "library.toml"
+    manifest.write_text(
+        '[library]\nname = "Mine"\nlicense = "CC0-1.0"\n\n'
+        '[[assets]]\nid = "my_warm"\nrecipe = "bed_warm"\ntype = "music_bed"\n'
+        'title = "Warm"\nmoods = ["warm"]\n',
+        encoding="utf-8",
+    )
+    nearest = pick_bed(Library([manifest]), romantic)
+    assert nearest is not None
+    assert nearest.entry.id == "my_warm"
+    assert "nearest to romantic" in nearest.why
+
+
+@pytest.mark.parametrize("mood", list(Mood))
+def test_every_mood_has_a_quiet_and_a_lively_bed(mood: Mood) -> None:
+    script = script_of([CALM])
+    quiet = pick_bed(Library(), segment(script, 0, mood, Change.START, energy=1))
+    lively = pick_bed(Library(), segment(script, 0, mood, Change.START, energy=5))
+    assert quiet is not None
+    assert lively is not None
+    assert quiet.entry.moods[0] == lively.entry.moods[0] == mood.value
+    assert quiet.entry.id != lively.entry.id
+    assert (quiet.entry.energy or 0) < (lively.entry.energy or 0)
 
 
 def test_pick_bed_prefers_the_closest_energy(tmp_path: Path) -> None:
@@ -150,10 +169,11 @@ def test_pick_bed_prefers_the_closest_energy(tmp_path: Path) -> None:
     )
     library = Library([STARTER_MANIFEST, manifest])
     script = script_of([CALM])
-    quiet = segment(script, 0, Mood.SOMBER, Change.START, energy=1)
-    loud = segment(script, 0, Mood.SOMBER, Change.START, energy=5)
-    assert pick_bed(library, quiet).entry.id == "bed_somber"  # type: ignore[union-attr]
-    assert pick_bed(library, loud).entry.id == "my_storm"  # type: ignore[union-attr]
+    picks = [
+        pick_bed(library, segment(script, 0, Mood.SOMBER, Change.START, energy=e))
+        for e in (1, 2, 5)
+    ]
+    assert [p.entry.id for p in picks if p] == ["bed_somber_deep", "bed_somber", "my_storm"]
 
 
 # -------------------------------------------------------------------- timing
@@ -163,7 +183,7 @@ def test_scene_break_changes_the_bed_at_the_scene() -> None:
     script = script_of([CALM] * 6, [DANGER] * 8)  # the break comes at 36 s
     beds = plan_beds(RulesToner().tone(script).plan, timeline_for(script), Library())
     assert [(b.pick.entry.id, b.line_id) for b in beds] == [
-        ("bed_warm", "ch01-l0001"),
+        ("bed_warm_lift", "ch01-l0001"),
         ("bed_tense", "ch01-l0007"),
     ]
 
@@ -171,7 +191,7 @@ def test_scene_break_changes_the_bed_at_the_scene() -> None:
 def test_an_early_change_waits_for_the_timing_rules() -> None:
     script = script_of([CALM] * 2, [DANGER] * 10)  # the break comes at 12 s
     beds = plan_beds(RulesToner().tone(script).plan, timeline_for(script), Library())
-    assert [b.pick.entry.id for b in beds] == ["bed_warm", "bed_tense"]
+    assert [b.pick.entry.id for b in beds] == ["bed_warm_lift", "bed_tense"]
     assert beds[1].start_ms - beds[0].start_ms >= MIN_BED_MS
     assert beds[1].line_id == "ch01-l0006"  # the first line at 25 s or later
     assert "waited" in beds[1].skipped[0]
@@ -180,7 +200,7 @@ def test_an_early_change_waits_for_the_timing_rules() -> None:
 def test_no_change_too_close_to_the_end() -> None:
     script = script_of([CALM] * 6, [DANGER] * 3)  # 18 s of danger at the end
     beds = plan_beds(RulesToner().tone(script).plan, timeline_for(script), Library())
-    assert [b.pick.entry.id for b in beds] == ["bed_warm"]
+    assert [b.pick.entry.id for b in beds] == ["bed_warm_lift"]
     assert "25 s for a new one" in beds[0].skipped[0]
 
 
@@ -209,7 +229,12 @@ def test_changes_keep_thirty_seconds_apart() -> None:
     )
     beds = plan_beds(plan, timeline_for(script), Library())
     starts = [b.start_ms for b in beds]
-    assert [b.pick.entry.id for b in beds] == ["bed_warm", "bed_tense", "bed_somber", "bed_warm"]
+    assert [b.pick.entry.id for b in beds] == [
+        "bed_warm",
+        "bed_tense_low",
+        "bed_somber",
+        "bed_warm",
+    ]
     assert starts == [0, 30_000, 60_000, 90_000]
     assert all(b - a >= MIN_CHANGE_GAP_MS for a, b in itertools.pairwise(starts[1:]))
     assert bed_problems([(b.segment.id, b.start_ms, b.start_ms + 40_000) for b in beds], 1e9) == []
@@ -265,4 +290,4 @@ def test_agent_cannot_crowd_the_music() -> None:
     errors = [step.result for step in result.trace.steps if step.error]
     assert any("the first bed needs 25 s" in e for e in errors)
     beds = [c for c in result.cue_sheet.cues if c.type is CueType.MUSIC_BED]
-    assert [b.request.query for b in beds] == ["bed_warm"]  # type: ignore[union-attr]
+    assert [b.request.query for b in beds] == ["bed_warm_lift"]  # type: ignore[union-attr]

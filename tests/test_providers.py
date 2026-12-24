@@ -182,3 +182,63 @@ def test_keyless_llm_builds_without_a_key(keys: KeyStore, monkeypatch: pytest.Mo
     llm = LangChainScriptLLM("ollama", "llama3.1", keys)
     assert llm.chat_model() == "chat-model"  # type: ignore[comparison-overlap]
     assert seen == {"model": "llama3.1", "model_provider": "ollama", "temperature": 0}
+
+
+@pytest.fixture
+def fake_init(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+
+    def init(model: str, **kwargs: Any) -> str:
+        seen.update(kwargs, model=model)
+        return "chat-model"
+
+    monkeypatch.setattr("langchain.chat_models.init_chat_model", init)
+    return seen
+
+
+def test_openai_compatible_hosts_use_the_openai_client(
+    keys: KeyStore, tmp_path: Path, fake_init: dict[str, Any]
+) -> None:
+    keys.set("kimi", "sk-kimi")
+    llm = SCRIPT_LLMS.create("kimi:kimi-k3.1-pro", context(keys, tmp_path))
+    assert llm.fingerprint() == "kimi:kimi-k3.1-pro"
+    assert llm.chat_model() == "chat-model"  # type: ignore[comparison-overlap]
+    assert fake_init == {
+        "model": "kimi-k3.1-pro",
+        "model_provider": "openai",
+        "base_url": "https://api.moonshot.ai/v1",
+        "api_key": "sk-kimi",
+        "temperature": 0,
+    }
+
+
+def test_a_host_address_can_be_set(
+    keys: KeyStore, tmp_path: Path, fake_init: dict[str, Any]
+) -> None:
+    keys.set("qwen", "sk-qwen")
+    url = "https://example-workspace.maas.example.com/compatible-mode/v1"
+    ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": url})
+    SCRIPT_LLMS.create("qwen:qwen-plus", ctx).chat_model()
+    assert fake_init["base_url"] == url
+    assert fake_init["api_key"] == "sk-qwen"
+
+
+@pytest.mark.parametrize(
+    ("spec", "error"),
+    [
+        ("kimi", "name a model for kimi"),
+        ("qwen:qwen-plus", r"set base_url under \[settings.qwen\]"),
+        ("openai_compatible:my-model", r"\[settings.openai_compatible\]"),
+    ],
+)
+def test_compatible_hosts_explain_what_they_need(
+    keys: KeyStore, tmp_path: Path, spec: str, error: str
+) -> None:
+    with pytest.raises(ProviderError, match=error):
+        SCRIPT_LLMS.create(spec, context(keys, tmp_path))
+
+
+def test_compatible_host_needs_its_own_key(keys: KeyStore, tmp_path: Path) -> None:
+    llm = SCRIPT_LLMS.create("deepseek:deepseek-chat", context(keys, tmp_path))
+    with pytest.raises(MissingKeyError, match="cinemaudio keys set deepseek"):
+        llm.chat_model()
