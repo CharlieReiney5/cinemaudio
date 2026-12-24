@@ -1,10 +1,11 @@
-"""Resuming a failed run must not reuse work made from an older source or sound style."""
+"""Resuming a failed run must not reuse work made from older input files or sound style."""
 
+import json
 from pathlib import Path
 
 import pytest
 
-from cinemaudio.audio import AudioClip
+from cinemaudio.audio import AudioClip, AudioError
 from cinemaudio.config import Project
 from cinemaudio.keys import KeyStore
 from cinemaudio.pipeline.context import RunContext
@@ -12,6 +13,7 @@ from cinemaudio.pipeline.run import run_project
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
 from cinemaudio.sound.style import StyleName
+from cinemaudio.sound.synth import render_recipe, write_wav
 
 pytestmark = pytest.mark.usefixtures("needs_ffmpeg")
 
@@ -66,3 +68,80 @@ def test_a_new_sound_style_starts_a_new_run(project_dir: Path, keys: KeyStore) -
     assert not outcome.resumed
     assert outcome.state.cue_sheet is not None
     assert outcome.state.cue_sheet.cues == []
+
+
+def _use_files(project_dir: Path, sound: str) -> Project:
+    """Point the example project at extra ``[sound]`` settings."""
+    config = project_dir / "cinemaudio.toml"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace("[sound]", f"[sound]\n{sound}", 1), encoding="utf-8")
+    return Project.load(project_dir)
+
+
+def _rain_cue(**extra: object) -> dict[str, object]:
+    return {
+        "id": "rain",
+        "type": "ambience",
+        "anchor": {"line_id": "ch01-l0001"},
+        "duration_ms": "scene_end",
+        "intensity": 0.5,
+        "request": {"kind": "library", "query": "rain on the window"},
+        **extra,
+    }
+
+
+def test_a_fixed_cue_sheet_is_read_again_after_a_failed_mix(
+    project_dir: Path, keys: KeyStore
+) -> None:
+    (project_dir / "broken.wav").write_bytes(b"not audio")
+    cues = project_dir / "cues.json"
+    asset = {"path": "broken.wav", "source": "me", "license": "CC0-1.0"}
+    cues.write_text(json.dumps({"cues": [_rain_cue(asset=asset)]}), encoding="utf-8")
+    project = _use_files(project_dir, 'cues = "cues.json"')
+    with pytest.raises(AudioError, match="can't decode"):
+        run_project(RunContext(project, keys=keys))  # score passed; the mix failed
+
+    # The user drops the broken file from the cue sheet and runs again.
+    cues.write_text(json.dumps({"cues": [_rain_cue()]}), encoding="utf-8")
+    outcome = run_project(RunContext(project, keys=keys))
+
+    assert not outcome.resumed
+    assert outcome.state.cue_sheet is not None
+    (rain,) = outcome.state.cue_sheet.cues
+    assert rain.asset is not None
+    assert rain.asset.path != "broken.wav"
+
+
+def test_a_fixed_sound_library_is_read_again_after_a_failed_mix(
+    project_dir: Path, keys: KeyStore
+) -> None:
+    mine = project_dir / "my-sounds"
+    mine.mkdir()
+    (mine / "broken.wav").write_bytes(b"not audio")
+    write_wav(mine / "rain.wav", render_recipe("amb_rain"))
+    manifest = mine / "library.toml"
+    entry = """\
+[library]
+name = "My sounds"
+license = "CC0-1.0"
+
+[[assets]]
+id = "my_rain"
+type = "ambience"
+title = "My rain"
+file = "{file}"
+"""
+    manifest.write_text(entry.format(file="broken.wav"), encoding="utf-8")
+    cues = project_dir / "cues.json"
+    sheet = {"cues": [_rain_cue(request={"kind": "library", "query": "my_rain"})]}
+    cues.write_text(json.dumps(sheet), encoding="utf-8")
+    project = _use_files(project_dir, 'libraries = ["my-sounds/library.toml"]\ncues = "cues.json"')
+    with pytest.raises(AudioError, match="can't decode"):
+        run_project(RunContext(project, keys=keys))
+
+    # The user points the library entry at a good file and runs again.
+    manifest.write_text(entry.format(file="rain.wav"), encoding="utf-8")
+    outcome = run_project(RunContext(project, keys=keys))
+
+    assert not outcome.resumed
+    assert outcome.state.review is not None
