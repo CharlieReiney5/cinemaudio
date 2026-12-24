@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from pydantic_core import to_jsonable_python
 
 
@@ -56,11 +56,17 @@ class ContentCache:
         return self.root / kind / f"{key}{suffix}"
 
     def load_model[M: BaseModel](self, kind: str, key: str, model: type[M]) -> M | None:
-        """Return the cached model for ``key``, or ``None`` on a miss."""
+        """Return the cached model for ``key``, or ``None`` on a miss.
+
+        An entry that no longer validates (written by an older cinemaudio whose
+        format has since changed, or damaged on disk) is a miss too: it is rebuilt
+        and overwritten, instead of failing every run until someone deletes it.
+        """
         path = self.path(kind, key, ".json")
-        if not path.exists():
+        try:
+            return model.model_validate_json(path.read_bytes())
+        except (OSError, ValidationError):
             return None
-        return model.model_validate_json(path.read_text(encoding="utf-8"))
 
     def save_model(self, kind: str, key: str, value: BaseModel) -> Path:
         """Store ``value`` under ``key`` and return its path."""

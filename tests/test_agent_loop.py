@@ -14,7 +14,7 @@ from cinemaudio.agents import (
     DecisionTrace,
     run_agent,
 )
-from cinemaudio.testing import ScriptedChatModel, says, tool_call
+from cinemaudio.testing import ScriptedChatModel, malformed_call, says, tool_call
 
 
 class VoicePick(BaseModel):
@@ -129,6 +129,39 @@ def test_a_nudge_does_not_use_up_the_decision_retry() -> None:
 def test_second_reply_without_tool_call_fails_clearly() -> None:
     model = ScriptedChatModel(replies=[says("Hmm."), says("Still thinking.")])
     with pytest.raises(AgentDecisionError, match="replied without a tool call"):
+        run_agent(CASTING, model, "Cast Holmes.")
+
+
+def test_malformed_arguments_are_answered_not_dropped() -> None:
+    """Chat APIs reject a history with an unanswered tool call, so each one gets a reply."""
+    bad = malformed_call("list_voices", '{"style": "warm"')
+    model = ScriptedChatModel(replies=[bad, tool_call(SUBMIT_DECISION, **GOOD_PICK)])
+    result = run_agent(CASTING, model, "Cast Holmes.")
+
+    assert result.decision == VoicePick(**GOOD_PICK)
+    answer = model.calls[1][-1]
+    assert isinstance(answer, ToolMessage)
+    assert answer.tool_call_id == bad.invalid_tool_calls[0]["id"]
+    assert answer.status == "error"
+    assert "not valid JSON" in str(answer.content)
+    assert result.trace.steps[0].tool == "list_voices"
+    assert result.trace.steps[0].error
+
+
+def test_malformed_calls_beside_good_ones_are_answered_too() -> None:
+    reply = tool_call("list_voices", style="warm")
+    reply.invalid_tool_calls = malformed_call("preview_voice", "{").invalid_tool_calls
+    model = ScriptedChatModel(replies=[reply, tool_call(SUBMIT_DECISION, **GOOD_PICK)])
+    run_agent(CASTING, model, "Cast Holmes.")
+
+    answered = {m.tool_call_id for m in model.calls[1] if isinstance(m, ToolMessage)}
+    assert answered == {reply.tool_calls[0]["id"], reply.invalid_tool_calls[0]["id"]}
+
+
+def test_a_malformed_decision_counts_as_an_invalid_one() -> None:
+    bad = malformed_call(SUBMIT_DECISION, "{")
+    model = ScriptedChatModel(replies=[bad, malformed_call(SUBMIT_DECISION, "{")])
+    with pytest.raises(AgentDecisionError, match="invalid decision: arguments weren't valid JSON"):
         run_agent(CASTING, model, "Cast Holmes.")
 
 

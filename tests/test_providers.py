@@ -1,6 +1,9 @@
 import hashlib
+import http.client
+import io
 import sys
 import types
+import urllib.error
 from pathlib import Path
 from typing import Any
 
@@ -59,16 +62,16 @@ def test_ensure_file_downloads_and_verifies(
 ) -> None:
     payload = b"weights"
     spec = fake_model_file(tmp_path, payload)
-    fetched: list[str] = []
+    fetched: list[tuple[str, float | None]] = []
 
-    def fake_download(url: str, dest: Path) -> None:
-        fetched.append(url)
-        Path(dest).write_bytes(payload)
+    def fake_urlopen(url: str, *, timeout: float | None = None) -> io.BytesIO:
+        fetched.append((url, timeout))
+        return io.BytesIO(payload)
 
-    monkeypatch.setattr("urllib.request.urlretrieve", fake_download)
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     path = kokoro.ensure_file(tmp_path / "models", spec)
     assert path.read_bytes() == payload
-    assert fetched == [spec.url]
+    assert fetched == [(spec.url, kokoro.DOWNLOAD_TIMEOUT_S)]  # a stalled server can't hang us
     assert spec.url.startswith("https://github.com/")
     kokoro.ensure_file(tmp_path / "models", spec)  # already there: no second download
     assert len(fetched) == 1
@@ -76,14 +79,36 @@ def test_ensure_file_downloads_and_verifies(
 
 def test_ensure_file_rejects_bad_checksum(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = fake_model_file(tmp_path, b"expected")
-    monkeypatch.setattr(
-        "urllib.request.urlretrieve", lambda url, dest: Path(dest).write_bytes(b"evil")
-    )
+    monkeypatch.setattr(kokoro, "_download", lambda url, dest: dest.write_bytes(b"evil"))
     with pytest.raises(ProviderError, match="checksum"):
         kokoro.ensure_file(tmp_path, spec)
     assert list(tmp_path.iterdir()) == []
     with pytest.raises(ProviderError, match="missing"):
         kokoro.ensure_file(tmp_path, spec, download=False)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        urllib.error.URLError("no route to host"),
+        TimeoutError("timed out"),
+        ConnectionResetError("connection reset by peer"),
+        http.client.IncompleteRead(b"half", 100),
+    ],
+)
+def test_a_failed_download_is_a_clear_error_and_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    spec = fake_model_file(tmp_path, b"weights")
+
+    def broken(url: str, dest: Path) -> None:
+        dest.write_bytes(b"wei")  # part of the file arrived
+        raise failure
+
+    monkeypatch.setattr(kokoro, "_download", broken)
+    with pytest.raises(ProviderError, match=r"couldn't download model\.bin .*run again to retry"):
+        kokoro.ensure_file(tmp_path, spec)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_kokoro_without_extra_explains_how_to_install(

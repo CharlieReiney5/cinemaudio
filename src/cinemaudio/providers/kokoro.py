@@ -8,8 +8,10 @@ checked against pinned SHA-256 digests.
 """
 
 import hashlib
+import http.client
 import logging
 import os
+import shutil
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -27,6 +29,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+DOWNLOAD_TIMEOUT_S = 60
+"""Longest wait for the server to answer or send the next chunk; a stalled
+connection fails with a clear error instead of hanging the run."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,12 +103,27 @@ def ensure_file(directory: Path, spec: ModelFile, *, download: bool = True) -> P
     directory.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
     log.info("Downloading %s (%d MB, one time) to %s", spec.name, spec.size_mb, directory)
-    urllib.request.urlretrieve(spec.url, tmp)
+    try:
+        _download(spec.url, tmp)
+    except (OSError, http.client.HTTPException) as exc:  # URLError, timeouts, resets
+        tmp.unlink(missing_ok=True)
+        raise ProviderError(
+            f"couldn't download {spec.name} from {spec.url} ({exc}); run again to retry"
+        ) from exc
     if (actual := sha256_of(tmp)) != spec.sha256:
         tmp.unlink()
         raise ProviderError(f"{spec.name} failed its checksum ({actual}); download refused")
     tmp.replace(path)
     return path
+
+
+def _download(url: str, dest: Path) -> None:
+    """Stream ``url`` to ``dest``, giving up if the server stalls."""
+    with (
+        urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_S) as response,
+        dest.open("wb") as out,
+    ):
+        shutil.copyfileobj(response, out, 1 << 20)
 
 
 class KokoroVoice:

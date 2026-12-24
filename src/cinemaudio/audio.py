@@ -85,6 +85,12 @@ def read_wav(path: Path) -> AudioClip:
         return AudioClip(src.readframes(src.getnframes()), src.getframerate())
 
 
+def wav_duration_ms(path: Path) -> int:
+    """Length of a WAV file in milliseconds, read from its header alone."""
+    with wave.open(str(path), "rb") as src:
+        return src.getnframes() * 1000 // src.getframerate()
+
+
 def join(parts: Iterable[tuple[AudioClip, int]]) -> AudioClip:
     """Join clips in order, each followed by its gap in milliseconds.
 
