@@ -12,10 +12,10 @@ import itertools
 import shutil
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from cinemaudio.audio import AudioClip, AudioError, join, master_mp3, read_wav, silence, write_wav
-from cinemaudio.cache import content_key
+from cinemaudio.cache import content_key, write_atomic
 from cinemaudio.config import MixSection
 from cinemaudio.ingest import SourceChapter
 from cinemaudio.render import RenderedLine
@@ -83,10 +83,9 @@ def mix(
     )
     manifest = out_dir / "mix.json"
     mp3 = out_dir / f"{name}.mp3"
-    if manifest.exists() and mp3.exists():
-        previous = MixResult.model_validate_json(manifest.read_text(encoding="utf-8"))
-        if previous.key == key:
-            return previous, True
+    previous = _previous_mix(manifest) if mp3.exists() else None
+    if previous is not None and previous.key == key:
+        return previous, True
 
     if not renders:
         raise AudioError("there are no rendered lines to mix")
@@ -126,5 +125,18 @@ def mix(
         stems=stems,
         background_under_speech_db=under,
     )
-    manifest.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    write_atomic(manifest, result.model_dump_json(indent=2).encode("utf-8"))
     return result, False
+
+
+def _previous_mix(manifest: Path) -> MixResult | None:
+    """Return the last mix's record, or ``None`` if there is none or it doesn't validate.
+
+    A record written by an older cinemaudio (``MixResult`` forbids unknown fields) or
+    damaged on disk just means the mix is redone, as with any cache entry (PIPE-3),
+    instead of a traceback on every run until someone deletes ``build/mix.json``.
+    """
+    try:
+        return MixResult.model_validate_json(manifest.read_bytes())
+    except (OSError, ValidationError):
+        return None
