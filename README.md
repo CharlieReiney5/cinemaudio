@@ -9,9 +9,10 @@ nonfiction into multi-voice productions with a musical score and sound effects.
 - **Bring your own providers:** swap the script LLM, voice, music and sound-effects providers
   in config and use your own API keys. A free local stack runs with no keys.
 
-> Status: Phase 1, one scene end to end. `cinemaudio run` turns a scene of
-> *A Scandal in Bohemia* into a three-voice MP3 at -16 LUFS on the free local stack.
-> Music and sound effects come next (Phase 2). See the [project plan](docs/product/project-plan.md).
+> Status: Phase 2, scored scenes. `cinemaudio run` turns a scene of
+> *A Scandal in Bohemia* into a three-voice MP3 with music beds, ambience, stingers and
+> spot effects, mixed under the dialogue at -16 LUFS, on the free local stack.
+> Nonfiction narration comes next (Phase 3). See the [project plan](docs/product/project-plan.md).
 
 ## Quick start
 
@@ -28,6 +29,35 @@ cast and review report. Add `--voice fake` for a dry run with test tones and no 
 
 A run that fails (a network error, Ctrl-C) resumes where it stopped the next time you run
 it, and lines that were already spoken are reused from the cache. `--fresh` starts over.
+
+### Sound
+
+A sound director places cues on the script after the lines are spoken, so effects land on
+the words they belong to: a music bed that follows the scene's mood, ambience for the
+setting, stingers at turns, and spot effects ("a sharp knock", "the clang of the bell").
+The mixer ducks everything under speech and the review report checks that dialogue stays
+clear. Every cue is written to `build/cues.json`, which you can edit by hand.
+
+```bash
+uv run cinemaudio run examples/the-king-arrives               # spot effects
+uv run cinemaudio run examples/briony-lodge                   # a street fight, cinematic
+uv run cinemaudio run examples/scandal-in-bohemia --sound off # plain narration to compare
+uv run cinemaudio credits examples/scandal-in-bohemia         # sources and licenses
+```
+
+`[sound] style` in `cinemaudio.toml` sets how much sound there is: `off`, `subtle`,
+`balanced` or `cinematic`. Changing it remixes without speaking any line again. To use
+your own edited cue sheet, set `[sound] cues = "my-cues.json"`; it always wins over the
+director.
+
+The built-in library is synthesized in code and released as CC0, so it needs no download.
+Add your own recordings with a `library.toml` manifest listed under `[sound] libraries`.
+Two opt-in upgrades use the same interfaces: an LLM sound director agent
+(`director = "anthropic:claude-sonnet-5-5"` under `[providers]`) and generated sound
+effects from ElevenLabs (`sfx = "elevenlabs"`, with `cinemaudio keys set elevenlabs`).
+Both need your own key, and nothing calls them unless you configure it. Generated sounds are
+saved and reused, and a run stops before it would generate more than `[sound] max_new_generated`
+(10 by default).
 
 Start your own project from a text file:
 

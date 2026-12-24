@@ -1,4 +1,5 @@
-# The Phase 1 demo: Watson visits Baker Street (A Scandal in Bohemia, chapter I).
+# Watson visits Baker Street (A Scandal in Bohemia, chapter I): a quiet scene
+# with fire, a warm bed that turns curious, and one paper rustle.
 # Run it with `uv run cinemaudio run examples/scandal-in-bohemia`.
 
 [project]
@@ -13,6 +14,10 @@ end = "Read it aloud."
 [providers]
 script = "rules"   # or "anthropic:claude-sonnet-5-5" for the scriptwriter agent
 voice = "kokoro"   # free, local; needs `uv sync --extra kokoro`
+director = "rules" # or "anthropic:claude-sonnet-5-5" for the sound director agent
+
+[sound]
+style = "balanced" # off, subtle, balanced or cinematic; `--sound off` for a plain take
 
 [cast]
 narrator_voice = "bm_george"

@@ -13,7 +13,7 @@ Once an asset is chosen, ``asset`` records the file with its source and license,
 from enum import StrEnum
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import AnyUrl, Field, PositiveInt, model_validator
+from pydantic import AnyUrl, Field, PositiveInt, field_serializer, model_validator
 
 from cinemaudio.schemas._base import Id, StrictModel, Tag, duplicates
 from cinemaudio.schemas.script import Script
@@ -65,6 +65,11 @@ class Asset(StrictModel):
     license: str = Field(min_length=1, description="SPDX id or license name, e.g. CC0-1.0.")
     attribution: str | None = None
     url: AnyUrl | None = None
+
+    @field_serializer("url")
+    def _url_as_text(self, url: AnyUrl | None) -> str | None:
+        # A plain string in every dump, so pipeline checkpoints can store it.
+        return None if url is None else str(url)
 
 
 class Cue(StrictModel):

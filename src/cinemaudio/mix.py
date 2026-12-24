@@ -1,24 +1,30 @@
 """Mix: join the rendered lines with natural pauses and master to MP3 (SND-4, OUT-1).
 
 Pauses come from the source: a short gap between lines in the same paragraph, a
-longer one at a paragraph break. The joined dialogue is also kept as a WAV stem for
-the Phase 2 mixer, which will lay music and effects under it. The MP3 is normalized
-to the target loudness and true-peak ceiling. Like rendering, the mix is skipped
-when its inputs hash to the same key as last time.
+longer one at a paragraph break. The joined dialogue is kept as a WAV stem. When the
+cue sheet has cues, the sound mixer (:mod:`cinemaudio.sound.mixer`) lays music and
+effects under it and writes the stems; otherwise the dialogue alone is mastered.
+The MP3 is normalized to the target loudness and true-peak ceiling. Like
+rendering, the mix is skipped when its inputs hash to the same key as last time.
 """
 
 import itertools
+import shutil
 from pathlib import Path
+
+from pydantic import Field
 
 from cinemaudio.audio import AudioClip, AudioError, join, master_mp3, read_wav, silence, write_wav
 from cinemaudio.cache import content_key
 from cinemaudio.config import MixSection
 from cinemaudio.ingest import SourceChapter
 from cinemaudio.render import RenderedLine
-from cinemaudio.schemas import Script
+from cinemaudio.schemas import CueSheet, Script
 from cinemaudio.schemas._base import StrictModel
+from cinemaudio.sound.mixer import MIXER_VERSION, mix_to_files
+from cinemaudio.sound.timeline import Timeline
 
-MIX_VERSION = "1"
+MIX_VERSION = "2"
 LEAD_IN_MS = 300
 TAIL_MS = 800
 
@@ -30,6 +36,11 @@ class MixResult(StrictModel):
     mp3: str
     dialogue_stem: str
     duration_ms: int
+    cues: int = 0
+    stems: dict[str, str] = Field(default_factory=dict)
+    background_under_speech_db: float | None = Field(
+        default=None, description="How far beds and ambience sit under the speech, in dB."
+    )
 
 
 def pauses(script: Script, chapter: SourceChapter, settings: MixSection) -> list[int]:
@@ -51,12 +62,25 @@ def mix(
     root: Path,
     out_dir: Path,
     name: str,
+    *,
+    script: Script | None = None,
+    cue_sheet: CueSheet | None = None,
+    sound_level_db: float = 0.0,
 ) -> tuple[MixResult, bool]:
-    """Build the dialogue stem and the mastered MP3.
+    """Build the dialogue stem, mix in any cues, and master the MP3.
 
-    Returns the result and whether an identical earlier mix was reused.
+    ``script`` is needed when ``cue_sheet`` has cues, to place them. Returns the
+    result and whether an identical earlier mix was reused.
     """
-    key = content_key(MIX_VERSION, [r.key for r in renders], gaps, settings, LEAD_IN_MS)
+    scored = cue_sheet is not None and bool(cue_sheet.cues)
+    key = content_key(
+        MIX_VERSION,
+        [r.key for r in renders],
+        gaps,
+        settings,
+        LEAD_IN_MS,
+        (MIXER_VERSION, cue_sheet, sound_level_db) if scored else None,
+    )
     manifest = out_dir / "mix.json"
     mp3 = out_dir / f"{name}.mp3"
     if manifest.exists() and mp3.exists():
@@ -72,8 +96,22 @@ def mix(
     dialogue = join([(lead, 0), *zip(clips, gaps, strict=True)])
     stem = out_dir / "dialogue.wav"
     write_wav(stem, dialogue)
+    source, duration, stems, under = stem, dialogue.duration_ms, {}, None
+    if scored and cue_sheet is not None:
+        if script is None:
+            raise AudioError("mixing cues needs the script, to find where each cue goes")
+        timeline = Timeline.build(
+            script, [len(c.pcm) / 2 * 1000 / c.sample_rate for c in clips], gaps, LEAD_IN_MS
+        )
+        sound = mix_to_files(stem, cue_sheet, timeline, root, out_dir, sound_level_db)
+        source, duration = sound.mix, sound.duration_ms
+        stems = {k: p.relative_to(root).as_posix() for k, p in sound.stems.items()}
+        under = sound.background_under_speech_db
+    else:  # no sound this time: don't leave an older run's stems lying around
+        shutil.rmtree(out_dir / "stems", ignore_errors=True)
+        (out_dir / "mix.wav").unlink(missing_ok=True)
     master_mp3(
-        stem,
+        source,
         mp3,
         target_lufs=settings.target_lufs,
         true_peak_db=settings.true_peak_db,
@@ -83,7 +121,10 @@ def mix(
         key=key,
         mp3=mp3.relative_to(root).as_posix(),
         dialogue_stem=stem.relative_to(root).as_posix(),
-        duration_ms=dialogue.duration_ms,
+        duration_ms=duration,
+        cues=len(cue_sheet.cues) if scored and cue_sheet else 0,
+        stems=stems,
+        background_under_speech_db=under,
     )
     manifest.write_text(result.model_dump_json(indent=2), encoding="utf-8")
     return result, False

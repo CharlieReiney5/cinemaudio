@@ -6,8 +6,9 @@ hasn't built yet; :func:`build_stages` returns the real Phase 1 stages bound to 
 :class:`~cinemaudio.pipeline.context.RunContext`.
 
 The stages do the boring path in plain code (ingest, split, assemble, render, mix)
-and hand judgment calls to an attributor: rules by default, or the scriptwriter
-agent. Each stage also writes its output to ``build/`` so a person can read it.
+and hand judgment calls to a decision maker: rules by default, or an agent (the
+scriptwriter for who speaks, the sound director for cues). Each stage also writes
+its output to ``build/`` so a person can read it.
 """
 
 from pathlib import Path
@@ -20,17 +21,21 @@ from cinemaudio.casting import fixed_cast
 from cinemaudio.fiction.adapt import build_script, verbatim_problems
 from cinemaudio.fiction.segment import segment_chapter
 from cinemaudio.ingest import ingest_txt
-from cinemaudio.mix import mix, pauses
+from cinemaudio.mix import LEAD_IN_MS, mix, pauses
 from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.state import ProjectState, Stage
 from cinemaudio.render import render_script
 from cinemaudio.review import review
-from cinemaudio.schemas import CueSheet, Script
+from cinemaudio.schemas import CueSheet, GenerateRequest, Script
+from cinemaudio.sound.assets import resolve_assets
+from cinemaudio.sound.credits import credits_markdown
+from cinemaudio.sound.timeline import Timeline
 
 StateUpdate = dict[str, Any]
 """A partial update: only the ``ProjectState`` fields a stage changed."""
 
 ADAPT_VERSION = "1"
+SCORE_VERSION = "1"
 
 
 class StageError(RuntimeError):
@@ -69,7 +74,7 @@ def _publish(path: Path, value: BaseModel) -> None:
 
 
 def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
-    """Build the Phase 1 stages, bound to ``ctx``."""
+    """Build the stages, bound to ``ctx``."""
     project, config = ctx.project, ctx.project.config
     build = project.build_dir
 
@@ -121,9 +126,62 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
         return {"casting": casting, "completed": [Stage.CAST]}
 
     def score(state: ProjectState) -> StateUpdate:
-        """No cues yet: the sound director arrives in Phase 2."""
-        cue_sheet = CueSheet()
+        """Place music and effects on the timed script, then find each cue's audio."""
+        script = _need(state.script, "script")
+        if not state.renders:
+            raise StageError("there are no rendered lines; render must run before score")
+        gaps = pauses(script, _need(state.source, "source").chapters[0], config.mix)
+        style = ctx.style
+        if config.sound.cues is not None:
+            path = project.root / config.sound.cues
+            try:
+                cue_sheet = CueSheet.model_validate_json(path.read_text(encoding="utf-8"))
+                cue_sheet.check_anchors(script)
+            except (OSError, ValueError) as exc:
+                raise StageError(f"can't use the cue sheet {path}: {exc}") from exc
+            ctx.report(f"score: using your cue sheet {config.sound.cues}")
+        else:
+            director = ctx.director
+            key = content_key(
+                SCORE_VERSION,
+                script,
+                [(r.key, r.duration_ms) for r in state.renders],
+                gaps,
+                director.fingerprint(),
+                style.name,
+                ctx.library.fingerprint(),
+            )
+            cached = ctx.cache.load_model("score", key, CueSheet)
+            if cached is None:
+                timeline = Timeline.build(
+                    script, [r.duration_ms for r in state.renders], gaps, LEAD_IN_MS
+                )
+                result = director.score(script, timeline, ctx.library, style)
+                cue_sheet = result.cue_sheet
+                cue_sheet.check_anchors(script)
+                ctx.cache.save_model("score", key, cue_sheet)
+                result.trace.write(build / "traces")
+            else:
+                cue_sheet = cached
+        needs_generator = any(isinstance(c.request, GenerateRequest) for c in cue_sheet.cues)
+        cue_sheet = resolve_assets(
+            cue_sheet,
+            ctx.library,
+            ctx.generators if needs_generator else {},
+            project.root,
+            ctx.cache,
+            max_new=config.sound.max_new_generated,
+        )
         _publish(build / "cues.json", cue_sheet)
+        (build / "CREDITS.md").write_text(
+            credits_markdown(config.project.title, cue_sheet), encoding="utf-8"
+        )
+        counts = {
+            t: sum(1 for c in cue_sheet.cues if c.type is t)
+            for t in {c.type for c in cue_sheet.cues}
+        }
+        summary = ", ".join(f"{n} {t.value}" for t, n in sorted(counts.items())) or "no cues"
+        ctx.report(f"score: {summary} ({style.name.value})")
         return {"cue_sheet": cue_sheet, "completed": [Stage.SCORE]}
 
     def render(state: ProjectState) -> StateUpdate:
@@ -157,6 +215,9 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             project.root,
             build,
             project.slug,
+            script=script,
+            cue_sheet=state.cue_sheet,
+            sound_level_db=ctx.style.level_db,
         )
         ctx.report(f"mix: {result.mp3}" + (" (unchanged)" if reused else ""))
         return {"mix": result, "completed": [Stage.MIX]}
@@ -170,6 +231,8 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             _need(state.casting, "casting"),
             project.root / result.mp3,
             config.mix,
+            mix=result,
+            cue_sheet=state.cue_sheet,
         )
         _publish(build / "review.json", report)
         return {"review": report, "completed": [Stage.REVIEW]}
@@ -179,8 +242,8 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
         Stage.ADAPT_FICTION: adapt_fiction,
         Stage.ADAPT_NONFICTION: adapt_nonfiction,
         Stage.CAST: cast,
-        Stage.SCORE: score,
         Stage.RENDER: render,
+        Stage.SCORE: score,
         Stage.MIX: mix_stage,
         Stage.REVIEW: review_stage,
     }

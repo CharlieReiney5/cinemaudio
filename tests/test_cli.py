@@ -65,6 +65,25 @@ def test_run_prints_the_result(project_dir: Path, keys: KeyStore, capsys: Captur
     assert "3 voices (bm_daniel, bm_george, bm_lewis)" in out.out
     assert "listen to 8 line(s)" in out.out
     assert "render: 33 new" in out.err
+    assert "5 sound cues; credits in" in out.out
+
+    assert main(["credits", str(project_dir)], keys=keys) == 0
+    credits = capsys.readouterr().out
+    assert credits.startswith("# Sound credits: A Scandal in Bohemia")
+    assert "License: CC0-1.0" in credits
+
+
+@pytest.mark.usefixtures("needs_ffmpeg")
+def test_run_without_sound(project_dir: Path, keys: KeyStore, capsys: CaptureFixture) -> None:
+    assert main(["credits", str(project_dir)], keys=keys) == 1
+    assert "run `cinemaudio run` first" in capsys.readouterr().err
+    assert main(["run", str(project_dir), "--sound", "off"], keys=keys) == 0
+    assert "sound cues" not in capsys.readouterr().out
+    assert main(["credits", str(project_dir)], keys=keys) == 0
+    assert "No music or sound effects are used." in capsys.readouterr().out
+    (project_dir / "build" / "cues.json").write_text('{"cues": [{"id": 1}]}', encoding="utf-8")
+    assert main(["credits", str(project_dir)], keys=keys) == 1
+    assert "isn't a valid cue sheet" in capsys.readouterr().err
 
 
 def test_run_override_and_errors(project_dir: Path, keys: KeyStore, capsys: CaptureFixture) -> None:

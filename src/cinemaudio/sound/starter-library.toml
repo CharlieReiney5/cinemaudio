@@ -1,0 +1,203 @@
+# The cinemaudio starter library (SND-6).
+#
+# Every sound here is synthesized by a recipe in `synth.py`, written for this
+# project and dedicated to the public domain (CC0-1.0). Nothing is downloaded.
+#
+# Add your own sounds the same way: write a manifest like this one next to your
+# audio files, with `file = "rain.ogg"` instead of `recipe`, and the source and
+# license of each file, then list it under [sound] library in cinemaudio.toml.
+
+[library]
+name = "cinemaudio starter library"
+license = "CC0-1.0"
+url = "https://github.com/charliereiney5/cinemaudio/blob/main/src/cinemaudio/sound/synth.py"
+
+# ------------------------------------------------------------------ music beds
+
+[[assets]]
+id = "bed_warm"
+recipe = "bed_warm"
+type = "music_bed"
+title = "Fireside, strings in D major"
+moods = ["warm", "calm", "friendly", "hopeful"]
+tags = ["strings", "pad", "celesta", "home"]
+loop = true
+
+[[assets]]
+id = "bed_intrigue"
+recipe = "bed_intrigue"
+type = "music_bed"
+title = "Pizzicato in A minor"
+moods = ["intrigue", "curious", "mystery", "playful", "anticipation"]
+tags = ["pizzicato", "strings", "detective", "walking"]
+loop = true
+
+[[assets]]
+id = "bed_tense"
+recipe = "bed_tense"
+type = "music_bed"
+title = "Drone, tremolo and heartbeat"
+moods = ["tense", "danger", "action", "suspense", "fear"]
+tags = ["drone", "tremolo", "heartbeat", "low"]
+loop = true
+
+[[assets]]
+id = "bed_somber"
+recipe = "bed_somber"
+type = "music_bed"
+title = "Slow strings in D minor"
+moods = ["somber", "sad", "melancholy", "regret", "grave"]
+tags = ["strings", "pad", "minor", "slow"]
+loop = true
+
+# ------------------------------------------------------------------ stingers
+
+[[assets]]
+id = "sting_reveal"
+recipe = "sting_reveal"
+type = "stinger"
+title = "Boom and minor chord"
+moods = ["reveal", "dramatic", "tense", "mystery"]
+tags = ["boom", "hit", "chord"]
+
+[[assets]]
+id = "sting_transition"
+recipe = "sting_transition"
+type = "stinger"
+title = "Celesta page turn"
+moods = ["warm", "calm", "transition", "curious", "friendly"]
+tags = ["celesta", "bells", "arpeggio", "end"]
+
+[[assets]]
+id = "sting_suspense"
+recipe = "sting_suspense"
+type = "stinger"
+title = "Cluster swell into a boom"
+moods = ["tense", "suspense", "danger", "action"]
+tags = ["swell", "cluster", "boom", "rise"]
+
+# ------------------------------------------------------------------ ambiences
+
+[[assets]]
+id = "amb_fireplace"
+recipe = "amb_fireplace"
+type = "ambience"
+title = "Sitting room with a fire and a mantel clock"
+moods = ["warm", "calm", "home"]
+tags = ["fire", "fireplace", "hearth", "clock", "room", "indoors"]
+loop = true
+
+[[assets]]
+id = "amb_street"
+recipe = "amb_street"
+type = "ambience"
+title = "Victorian street at dusk"
+moods = ["evening", "outdoors", "busy"]
+tags = ["street", "city", "carriage", "horses", "wind", "outdoors"]
+loop = true
+
+[[assets]]
+id = "amb_room_tone"
+recipe = "amb_room_tone"
+type = "ambience"
+title = "Quiet room tone"
+moods = ["calm", "quiet"]
+tags = ["room", "indoors", "quiet", "air"]
+loop = true
+
+[[assets]]
+id = "amb_rain"
+recipe = "amb_rain"
+type = "ambience"
+title = "Rain on a window"
+moods = ["gloomy", "calm"]
+tags = ["rain", "storm", "window", "weather"]
+loop = true
+
+[[assets]]
+id = "amb_crowd"
+recipe = "amb_crowd"
+type = "ambience"
+title = "Distant crowd murmur"
+moods = ["busy", "tense"]
+tags = ["crowd", "people", "voices", "murmur", "street"]
+loop = true
+
+# ------------------------------------------------------------------ spot effects
+
+[[assets]]
+id = "sfx_carriage_arrives"
+recipe = "sfx_carriage_arrives"
+type = "sfx"
+title = "Carriage and pair trotting up and stopping"
+tags = ["horses", "hoofs", "hooves", "carriage", "brougham", "wheels", "curb", "arrive"]
+
+[[assets]]
+id = "sfx_carriage_wheels"
+recipe = "sfx_carriage_wheels"
+type = "sfx"
+title = "Wheels rumbling closer"
+tags = ["wheels", "rumble", "carriage", "cab", "landau", "approach"]
+
+[[assets]]
+id = "sfx_door_bell"
+recipe = "sfx_door_bell"
+type = "sfx"
+title = "A pull at the door bell"
+tags = ["bell", "doorbell", "ring", "bell-pull"]
+
+[[assets]]
+id = "sfx_footsteps_stairs"
+recipe = "sfx_footsteps_stairs"
+type = "sfx"
+title = "Slow, heavy steps on wooden stairs"
+tags = ["footsteps", "steps", "stairs", "walk", "heavy", "approach"]
+
+[[assets]]
+id = "sfx_door_knock"
+recipe = "sfx_door_knock"
+type = "sfx"
+title = "Three heavy knocks on a wooden door"
+tags = ["knock", "tap", "rap", "door"]
+
+[[assets]]
+id = "sfx_door_open"
+recipe = "sfx_door_open"
+type = "sfx"
+title = "Latch and a creaking door"
+tags = ["door", "open", "creak", "latch", "enter"]
+
+[[assets]]
+id = "sfx_scuffle"
+recipe = "sfx_scuffle"
+type = "sfx"
+title = "Street brawl: blows and sticks"
+tags = ["fight", "scuffle", "brawl", "blows", "sticks", "punch", "struggle"]
+
+[[assets]]
+id = "sfx_crowd_shout"
+recipe = "sfx_crowd_shout"
+type = "sfx"
+title = "A crowd taking up a cry"
+tags = ["crowd", "shout", "cry", "shriek", "alarm", "voices"]
+
+[[assets]]
+id = "sfx_smoke_rocket"
+recipe = "sfx_smoke_rocket"
+type = "sfx"
+title = "Smoke rocket: fizz, whoosh and hiss"
+tags = ["rocket", "smoke", "whoosh", "fizz", "firework"]
+
+[[assets]]
+id = "sfx_paper_rustle"
+recipe = "sfx_paper_rustle"
+type = "sfx"
+title = "Notepaper unfolded"
+tags = ["paper", "letter", "note", "rustle", "page"]
+
+[[assets]]
+id = "sfx_clock_chime"
+recipe = "sfx_clock_chime"
+type = "sfx"
+title = "Mantel clock striking"
+tags = ["clock", "chime", "strike", "hour", "bell"]

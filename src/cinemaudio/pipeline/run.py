@@ -112,16 +112,17 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
 
 
 def _run_key(ctx: RunContext) -> str:
-    """Identify what a run was made from: the config and the source text's bytes.
+    """Identify what a run was made from: the config, the sound style and the source.
 
     Earlier stages' outputs live in the checkpoint, so a run made from an older
-    source must not be resumed: its script would be stale.
+    source must not be resumed: its script would be stale. The style counts too,
+    because ``run --sound`` overrides the config without changing it.
     """
     try:
         source = hashlib.sha256(ctx.project.source_path.read_bytes()).hexdigest()
     except OSError:
         source = None  # the ingest stage reports a missing file clearly
-    return content_key(ctx.project.config, source)
+    return content_key(ctx.project.config, source, ctx.style.name)
 
 
 def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:

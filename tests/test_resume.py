@@ -1,4 +1,4 @@
-"""Resuming a failed run must not reuse work made from an older source text (PIPE-3)."""
+"""Resuming a failed run must not reuse work made from an older source or sound style."""
 
 from pathlib import Path
 
@@ -11,6 +11,7 @@ from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.run import run_project
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
+from cinemaudio.sound.style import StyleName
 
 pytestmark = pytest.mark.usefixtures("needs_ffmpeg")
 
@@ -50,3 +51,18 @@ def test_edited_source_is_read_again_after_a_failed_run(
     assert outcome.state.script is not None
     first = next(outcome.state.script.lines())
     assert "a friendly eye" in first.text
+
+
+def test_a_new_sound_style_starts_a_new_run(project_dir: Path, keys: KeyStore) -> None:
+    project = Project.load(project_dir)
+    voice = FailsOnce()
+    with pytest.raises(ProviderError):
+        run_project(RunContext(project, keys=keys, voice_override=voice))
+
+    # `run --sound off` after a failed balanced run: same config, different style.
+    off = RunContext(project, keys=keys, voice_override=voice, style_override=StyleName.OFF)
+    outcome = run_project(off)
+
+    assert not outcome.resumed
+    assert outcome.state.cue_sheet is not None
+    assert outcome.state.cue_sheet.cues == []

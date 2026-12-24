@@ -18,6 +18,10 @@ Example::
     [providers]
     script = "rules"    # or "anthropic:claude-sonnet-5-5", "ollama:llama3.1"
     voice = "kokoro"    # or "fake" for a dry run
+    director = "rules"  # the sound director; or an LLM spec
+
+    [sound]
+    style = "balanced"  # off, subtle, balanced, cinematic
 
     [cast]
     narrator_voice = "bm_george"
@@ -43,6 +47,7 @@ from pydantic_core import to_json
 
 from cinemaudio.schemas import Mode
 from cinemaudio.schemas._base import Id
+from cinemaudio.sound.style import StyleName
 
 CONFIG_FILE = "cinemaudio.toml"
 
@@ -71,10 +76,17 @@ class SourceSection(_Section):
 
 
 class ProvidersSection(_Section):
-    """Which provider handles each job (PRV-1). ``rules`` needs no LLM at all."""
+    """Which provider handles each job (PRV-1). ``rules`` needs no LLM at all.
+
+    ``music`` and ``sfx`` name a *generator*, used only for cues that ask to generate
+    a sound; ``library`` means no generator (every cue comes from the library).
+    """
 
     script: str = "rules"
     voice: str = "kokoro"
+    director: str = Field(default="rules", description="Sound director: rules or an LLM spec.")
+    music: str = "library"
+    sfx: str = "library"
 
 
 class CharacterConfig(_Section):
@@ -127,6 +139,24 @@ class MixSection(_Section):
     bitrate: Literal["96k", "128k", "160k", "192k"] = "128k"
 
 
+class SoundSection(_Section):
+    """Music and sound effects (SND-1 to SND-6)."""
+
+    style: StyleName = StyleName.BALANCED
+    libraries: list[Path] = Field(
+        default_factory=list, description="Extra library manifests, besides the starter library."
+    )
+    cues: Path | None = Field(
+        default=None,
+        description="A hand-edited cue sheet to use instead of the sound director's.",
+    )
+    max_new_generated: int = Field(
+        default=10,
+        ge=0,
+        description="Most sounds one run may newly generate; each one is a paid request.",
+    )
+
+
 class ProjectConfig(_Section):
     """The whole ``cinemaudio.toml``."""
 
@@ -139,6 +169,7 @@ class ProjectConfig(_Section):
     cast: CastSection = CastSection()
     render: RenderSection = RenderSection()
     mix: MixSection = MixSection()
+    sound: SoundSection = SoundSection()
 
 
 @dataclass(frozen=True)
@@ -199,8 +230,16 @@ path = {source}
 # end = "text in the last paragraph to adapt"
 
 [providers]
-script = "rules"   # rule-based speaker attribution; or "anthropic:claude-sonnet-5-5"
-voice = "kokoro"   # free local voices (uv sync --extra kokoro); or "fake" for a dry run
+script = "rules"     # rule-based speaker attribution; or "anthropic:claude-sonnet-5-5"
+voice = "kokoro"     # free local voices (uv sync --extra kokoro); or "fake" for a dry run
+director = "rules"   # sound director; or an LLM spec like "anthropic:claude-sonnet-5-5"
+sfx = "library"      # only cues that ask to generate use this; e.g. "elevenlabs"
+
+[sound]
+style = "balanced"   # off, subtle, balanced or cinematic
+# libraries = ["my-sounds/library.toml"]   # your own sounds, with their licenses
+# cues = "cues.json"                       # a hand-edited cue sheet instead of the director's
+# max_new_generated = 10                  # most sounds one run may newly generate (paid)
 
 [cast]
 narrator_voice = "bm_george"
