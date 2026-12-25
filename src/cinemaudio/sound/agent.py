@@ -157,7 +157,27 @@ class SoundDirectorAgent:
             CueType.SFX: style.sfx_per_minute > 0,
         }
         counter = iter(range(1, 1000))
-        shortened: dict[str, dict[str, Cue]] = {}  # bed placed -> beds it cut short, as they were
+        # Beds as they were before any fade, and the beds the agent placed, in order.
+        # Fades are always worked out again from these, so removing a bed can never
+        # bring back a length that another placed bed has since cut short.
+        as_drafted: dict[str, Cue] = {c.id: c for c in draft if c.type is CueType.MUSIC_BED}
+        placed_beds: list[str] = []
+
+        def refade() -> list[str]:
+            """Reset every bed, fade each under the placed beds; return the beds cut short."""
+            before = {cid: c.duration_ms for cid, c in cues.items()}
+            for cid, original in as_drafted.items():
+                if cid in cues:
+                    cues[cid] = original
+            for cid in placed_beds:
+                _fade_out_under(cues[cid], cues, timeline)
+            return [
+                cid
+                for cid in as_drafted
+                if cid in cues
+                and cues[cid].duration_ms != as_drafted[cid].duration_ms
+                and cues[cid].duration_ms != before.get(cid)
+            ]
 
         def search_library(
             type: CueType, mood: str = "", keywords: str = ""
@@ -247,10 +267,12 @@ class SoundDirectorAgent:
                 )
             except ValueError as exc:
                 raise ToolException(str(exc)) from None
-            faded = _fade_out_under(cue, cues, timeline) if type is CueType.MUSIC_BED else {}
-            if faded:
-                shortened[cue_id] = faded
             cues[cue_id] = cue
+            faded: list[str] = []
+            if type is CueType.MUSIC_BED:
+                as_drafted[cue_id] = cue
+                placed_beds.append(cue_id)
+                faded = refade()
             return f"placed {cue_id}" + (
                 f"; {', '.join(faded)} now fade out under it" if faded else ""
             )
@@ -261,11 +283,12 @@ class SoundDirectorAgent:
                 raise ToolException(
                     f"{cue_id} plays from an earlier scene; place a new bed to change the music"
                 )
-            for other, before in shortened.pop(cue_id, {}).items():
-                if other in cues:  # the bed it cut short plays on as it did
-                    cues[other] = before
             if cues.pop(cue_id, None) is None:
                 raise ToolException(f"no cue {cue_id}; current cues: {', '.join(cues) or 'none'}")
+            as_drafted.pop(cue_id, None)
+            if cue_id in placed_beds:
+                placed_beds.remove(cue_id)
+            refade()  # the beds it cut short play on, unless a later bed still cuts them
             return f"removed {cue_id}"
 
         def list_cues() -> list[dict[str, object]]:
@@ -321,13 +344,9 @@ def _plays_into(cue: Cue, at_ms: float, timeline: Timeline) -> bool:
     return span.start_ms < at_ms and span.end_ms > at_ms + MAX_BED_OVERLAP_MS
 
 
-def _fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> dict[str, Cue]:
-    """Shorten every bed still playing when ``new`` starts, so it crossfades into ``new``.
-
-    Returns the shortened beds as they were, so removing ``new`` can restore them.
-    """
+def _fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> None:
+    """Shorten every bed still playing when ``new`` starts, so it crossfades into ``new``."""
     begins = timeline.cue_span(new).start_ms
-    faded: dict[str, Cue] = {}
     for cue_id, cue in list(cues.items()):
         if cue.type is not CueType.MUSIC_BED:
             continue
@@ -335,8 +354,6 @@ def _fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> dict[
         if span.start_ms < begins and span.end_ms > begins + BED_CROSSFADE_MS:
             length = round(begins + BED_CROSSFADE_MS - span.start_ms)
             cues[cue_id] = cue.model_copy(update={"duration_ms": length})
-            faded[cue_id] = cue
-    return faded
 
 
 def _describe(cue: Cue, carried: bool = False) -> dict[str, object]:
