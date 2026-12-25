@@ -311,3 +311,40 @@ def test_agent_sees_and_can_replace_a_bed_from_an_earlier_scene() -> None:
     assert len(beds) == 2
     old, new = (timeline.cue_span(b) for b in beds)
     assert old.end_ms - new.start_ms == pytest.approx(3_000)
+
+
+def test_removing_a_placed_bed_never_brings_back_an_overlap() -> None:
+    script = script_of([CALM] * 12, [CALM] * 12)
+    lines = [line.id for line in list(script.scenes())[1].lines]
+    model = ScriptedChatModel(
+        replies=[
+            tool_call(SUBMIT_DECISION, summary="Warm by the fire."),
+            tool_call(
+                "place_cue",
+                type="music_bed",
+                line_id=lines[0],
+                sound="bed_tense",
+                duration_ms=60_000,
+            ),
+            tool_call(
+                "place_cue",
+                type="music_bed",
+                line_id=lines[6],
+                sound="bed_somber",
+                until_scene_end=True,
+            ),
+            tool_call("remove_cue", cue_id="ch01-sc02-ai01"),
+            tool_call(SUBMIT_DECISION, summary="Warm, then sorrow."),
+        ]
+    )
+    agent = SoundDirectorAgent(lambda: model, "scripted")
+    timeline = timeline_for(script)
+    result = agent.score(script, timeline, Library(), STYLES[StyleName.BALANCED])
+    assert not [s for s in result.trace.steps if s.error]
+    beds = sorted(
+        (c for c in result.cue_sheet.cues if c.type is CueType.MUSIC_BED),
+        key=lambda c: timeline.cue_span(c).start_ms,
+    )
+    assert [b.request.query for b in beds][1:] == ["bed_somber"]  # type: ignore[union-attr]
+    carried, somber = (timeline.cue_span(b) for b in beds)
+    assert carried.end_ms - somber.start_ms == pytest.approx(3_000)  # it fades under the new bed
