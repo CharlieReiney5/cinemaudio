@@ -11,11 +11,13 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from cinemaudio.schemas.cues import CueSheet
+from cinemaudio.schemas.music import MusicPlan
 from cinemaudio.schemas.script import Script
 
 SCHEMAS: dict[str, type[BaseModel]] = {
     "script.schema.json": Script,
     "cue-sheet.schema.json": CueSheet,
+    "music-plan.schema.json": MusicPlan,
 }
 
 

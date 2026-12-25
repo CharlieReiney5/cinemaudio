@@ -24,7 +24,7 @@ from typing import Self
 from pydantic import AnyUrl, Field, model_validator
 
 from cinemaudio.cache import content_key
-from cinemaudio.schemas import Asset, CueType
+from cinemaudio.schemas import Asset, CueType, Tempo
 from cinemaudio.schemas._base import Id, StrictModel, Tag, duplicates
 from cinemaudio.sound import synth
 
@@ -64,6 +64,10 @@ class LibraryEntry(StrictModel):
     moods: list[Tag] = Field(default_factory=list)
     tags: list[Tag] = Field(default_factory=list)
     loop: bool = False
+    energy: int | None = Field(
+        default=None, ge=1, le=5, description="For beds: 1 = barely moving, 5 = driving."
+    )
+    tempo: Tempo | None = Field(default=None, description="For beds: slow, medium or fast.")
     recipe: str | None = Field(default=None, description="A built-in synth recipe.")
     file: str | None = Field(default=None, description="An audio file, relative to the manifest.")
     license: str | None = None

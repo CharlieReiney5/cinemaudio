@@ -65,7 +65,7 @@ def test_run_prints_the_result(project_dir: Path, keys: KeyStore, capsys: Captur
     assert "3 voices (bm_daniel, bm_george, bm_lewis)" in out.out
     assert "listen to 8 line(s)" in out.out
     assert "render: 33 new" in out.err
-    assert "5 sound cues; credits in" in out.out
+    assert "4 sound cues; credits in" in out.out
 
     assert main(["credits", str(project_dir)], keys=keys) == 0
     credits = capsys.readouterr().out

@@ -27,7 +27,7 @@ from cinemaudio.sound.style import StyleName
 from cinemaudio.testing import ScriptedChatModel, tool_call
 
 ALL_STAGES = [
-    Stage.INGEST, Stage.ADAPT_FICTION, Stage.CAST, Stage.RENDER,
+    Stage.INGEST, Stage.ADAPT_FICTION, Stage.SEGMENT_SCENES, Stage.TONE, Stage.CAST, Stage.RENDER,
     Stage.SCORE, Stage.MIX, Stage.REVIEW,
 ]  # fmt: skip
 
@@ -82,10 +82,10 @@ def test_one_command_makes_a_three_voice_mp3(project: Project, keys: KeyStore) -
     assert "render: 33 new, 0 from cache" in progress
 
     # Phase 2: the balanced style scores the scene from the starter library.
-    assert "score: 1 ambience, 2 music_bed, 1 sfx, 1 stinger (balanced)" in progress
+    assert "score: 1 ambience, 1 music_bed, 1 sfx, 1 stinger (balanced)" in progress
     assert state.cue_sheet is not None
     assert all(cue.asset is not None for cue in state.cue_sheet.cues)
-    assert state.mix.cues == 5
+    assert state.mix.cues == 4
     assert set(state.mix.stems) == {"dialogue", "music", "effects"}
     assert all((project.root / path).is_file() for path in state.mix.stems.values())
     assert state.mix.background_under_speech_db is not None

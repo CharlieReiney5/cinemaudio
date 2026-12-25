@@ -3,8 +3,12 @@
 The graph only decides order; all behavior lives in the stage functions. Fiction and
 nonfiction share every stage except adaptation, which branches on ``state.mode``::
 
-    ingest ─┬─ adapt_fiction ────┬─ cast ─ render ─ score ─ mix ─ review
+    ingest ─┬─ adapt_fiction ────┬─ segment_scenes ─ tone ─ cast ─ render ─ score ─ mix ─ review
             └─ adapt_nonfiction ─┘
+
+The music follows three steps, each its own node: ``segment_scenes`` cuts chapters
+into scenes, ``tone`` says what each scene (or turn inside one) should sound like,
+and ``score`` picks the music for each tone under hard timing rules.
 
 Rendering comes before scoring so the sound director works from real line timings:
 it can put a door knock on the word "knock" rather than guess where it falls.
@@ -26,7 +30,15 @@ ADAPT_BY_MODE: dict[Mode, Stage] = {
     Mode.NONFICTION: Stage.ADAPT_NONFICTION,
 }
 
-_SHARED_TAIL = (Stage.CAST, Stage.RENDER, Stage.SCORE, Stage.MIX, Stage.REVIEW)
+_SHARED_TAIL = (
+    Stage.SEGMENT_SCENES,
+    Stage.TONE,
+    Stage.CAST,
+    Stage.RENDER,
+    Stage.SCORE,
+    Stage.MIX,
+    Stage.REVIEW,
+)
 
 
 def route_by_mode(state: ProjectState) -> Stage:
@@ -48,7 +60,7 @@ def build_graph(stages: Mapping[Stage, StageFn] | None = None) -> StateGraph[Pro
     graph.add_edge(START, Stage.INGEST)
     graph.add_conditional_edges(Stage.INGEST, route_by_mode, list(ADAPT_BY_MODE.values()))
     for adapt in ADAPT_BY_MODE.values():
-        graph.add_edge(adapt, Stage.CAST)
+        graph.add_edge(adapt, Stage.SEGMENT_SCENES)
     for current, following in itertools.pairwise(_SHARED_TAIL):
         graph.add_edge(current, following)
     graph.add_edge(Stage.REVIEW, END)
