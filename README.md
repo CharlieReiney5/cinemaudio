@@ -85,7 +85,10 @@ Environment variables (`ANTHROPIC_API_KEY` and so on) and a `.env` file still wo
 Low-cost hosts that speak the OpenAI chat API work through the `openai` extra. Name the
 host and a model, like `kimi:kimi-k3.1-pro`, `deepseek:deepseek-chat` or
 `openrouter:qwen/qwen3-max`, and save its key with `cinemaudio keys set kimi` (and so on).
-Qwen on Alibaba Model Studio, or any other compatible server, needs its address:
+The named hosts only ever send their key to their own servers, so a project file you
+cloned can't redirect it. Qwen on Alibaba Model Studio needs your workspace's address (on
+`aliyuncs.com`), and any other server goes through `openai_compatible`, which has a key
+of its own and takes any `https://` address (or `http://localhost`):
 
 ```toml
 [providers]

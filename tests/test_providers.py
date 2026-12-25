@@ -216,7 +216,7 @@ def test_a_host_address_can_be_set(
     keys: KeyStore, tmp_path: Path, fake_init: dict[str, Any]
 ) -> None:
     keys.set("qwen", "sk-qwen")
-    url = "https://example-workspace.maas.example.com/compatible-mode/v1"
+    url = "https://ws-1234.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
     ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": url})
     SCRIPT_LLMS.create("qwen:qwen-plus", ctx).chat_model()
     assert fake_init["base_url"] == url
@@ -267,3 +267,26 @@ def test_a_plain_http_host_is_refused(keys: KeyStore, tmp_path: Path) -> None:
     )
     with pytest.raises(ProviderError, match="would send your key unencrypted"):
         SCRIPT_LLMS.create("openai_compatible:my-model", ctx)
+
+
+@pytest.mark.parametrize(
+    ("spec", "url", "ok"),
+    [
+        ("kimi:kimi-k3.1-pro", "https://api.moonshot.cn/v1", True),
+        ("kimi:kimi-k3.1-pro", "https://kimi-proxy.example.com/v1", False),
+        ("deepseek:deepseek-chat", "https://api.deepseek.com.evil.example/v1", False),
+        ("qwen:qwen-plus", "https://qwen.example.com/compatible-mode/v1", False),
+        ("qwen:qwen-plus", "https://aliyuncs.com.example.net/v1", False),
+        ("openai_compatible:my-model", "https://gateway.example.com/v1", True),
+        ("openai_compatible:my-model", "http://localhost:8000/v1", True),
+    ],
+)
+def test_named_hosts_are_pinned(
+    keys: KeyStore, tmp_path: Path, spec: str, url: str, ok: bool
+) -> None:
+    ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": url})
+    if ok:
+        assert SCRIPT_LLMS.create(spec, ctx).fingerprint() == spec
+    else:
+        with pytest.raises(ProviderError, match="must be one of its own hosts"):
+            SCRIPT_LLMS.create(spec, ctx)

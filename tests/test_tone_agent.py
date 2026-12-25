@@ -233,3 +233,27 @@ def test_a_resumed_run_pays_only_for_chapters_it_hasnt_done(
     assert [m.content for m in again.calls[0][:2]] == [m.content for m in first.calls[0][:2]]
     nothing_left = ScriptedChatModel(replies=[])
     assert agent(nothing_left, cache=cache).tone(two_chapters).plan == result.plan
+
+
+def test_a_fallback_chapter_is_cached_and_cached_chapters_keep_their_trace(
+    two_chapters: Script, tmp_path: Path
+) -> None:
+    cache = ContentCache(tmp_path / "cache")
+    missing_scene = {"segments": [entry("ch01-l0001", "warm")], "summary": ""}
+    first = ScriptedChatModel(
+        replies=[
+            tool_call("submit_decision", **missing_scene),
+            tool_call("submit_decision", **missing_scene),
+            tool_call("submit_decision", **plan_ch02()),
+        ]
+    )
+    before = agent(first, cache=cache).tone(two_chapters)
+    again = ScriptedChatModel(replies=[])  # every chapter, the fallback too, comes from the cache
+    after = agent(again, cache=cache).tone(two_chapters)
+    assert after.plan == before.plan
+    assert after.notes == before.notes
+    assert after.notes[0].startswith("ch01: used the keyword rules")
+    assert [(s.tool, s.result) for s in after.trace.steps] == [
+        (s.tool, s.result) for s in before.trace.steps
+    ]
+    assert any(s.tool == "submit_decision" for s in after.trace.steps)

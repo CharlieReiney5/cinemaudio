@@ -35,7 +35,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import Field, model_validator
 
 from cinemaudio.agents import AgentError, AgentSpec, run_agent
-from cinemaudio.agents.trace import DecisionTrace
+from cinemaudio.agents.trace import DecisionTrace, TraceStep
 from cinemaudio.cache import ContentCache, content_key
 from cinemaudio.schemas import Change, Chapter, Mood, MusicPlan, MusicSegment, Script, Tempo
 from cinemaudio.schemas._base import Id, StrictModel
@@ -105,10 +105,13 @@ class ChapterToneDecision(StrictModel):
 
 
 class ChapterTone(StrictModel):
-    """A chapter's planned segments and summary, as cached."""
+    """A chapter's plan as cached: its segments, summary, trace and any fallback note."""
 
     segments: list[MusicSegment]
     summary: str = ""
+    note: str = ""
+    """Set when the chapter fell back to the keyword rules, and why."""
+    trace: DecisionTrace | None = None
 
 
 class ToneAgent:
@@ -168,33 +171,45 @@ class ToneAgent:
             key = content_key(
                 VERSION, self.model_id, self.instructions(), [m.content for m in history], task
             )
-            cached = self.cache.load_model("tone-chapter", key, ChapterTone) if self.cache else None
-            steps = None
-            if cached is not None:
-                planned, summary = cached.segments, cached.summary
-            else:
+            done = self.cache.load_model("tone-chapter", key, ChapterTone) if self.cache else None
+            if done is None:
                 model = model or self.model()
-                try:
-                    planned, summary, steps = self._chapter(
-                        chapter, number == 0, task, history, model
-                    )
-                except AgentError as exc:
-                    planned = _rules_fallback(chapter, number == 0)
-                    summary = ""
-                    notes.append(f"{chapter.id}: used the keyword rules ({exc})")
-                else:
-                    if self.cache is not None:
-                        chapter_tone = ChapterTone(segments=planned, summary=summary)
-                        self.cache.save_model("tone-chapter", key, chapter_tone)
+                done = self._chapter_or_rules(chapter, number == 0, task, history, model)
+                if self.cache is not None:  # a fallback is cached too: its calls were paid for
+                    self.cache.save_model("tone-chapter", key, done)
+            planned, summary = done.segments, done.summary
+            if done.note:
+                notes.append(done.note)
+            if done.trace is not None:
+                trace = DecisionTrace.merged("tone", [trace, done.trace])
             segments += planned
-            if steps is not None:
-                offset = len(trace.steps)
-                trace.steps += [s.model_copy(update={"step": s.step + offset}) for s in steps.steps]
             answer = _answer_text(planned, summary)
             history += [HumanMessage(task), AIMessage(answer)]
             size += len(task) + len(answer)
             summaries.append(f"{chapter.id}: {summary or _mood_line(planned)}")
         return ToneResult(MusicPlan(segments=segments), trace, notes=notes)
+
+    def _chapter_or_rules(
+        self,
+        chapter: Chapter,
+        first_chapter: bool,
+        task: str,
+        history: list[BaseMessage],
+        model: BaseChatModel,
+    ) -> ChapterTone:
+        """Ask the model for the chapter's plan; fall back to the rules if it can't give one."""
+        try:
+            planned, summary, steps = self._chapter(chapter, first_chapter, task, history, model)
+        except AgentError as exc:
+            note = f"{chapter.id}: used the keyword rules ({exc})"
+            fallback = DecisionTrace(
+                agent="tone",
+                steps=[TraceStep(step=1, tool="rule:tone", args={}, result=note, error=True)],
+            )
+            return ChapterTone(
+                segments=_rules_fallback(chapter, first_chapter), note=note, trace=fallback
+            )
+        return ChapterTone(segments=planned, summary=summary, trace=steps)
 
     def _chapter(
         self,
