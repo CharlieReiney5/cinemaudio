@@ -12,7 +12,7 @@ from cinemaudio.sound.credits import credits_markdown
 from cinemaudio.sound.library import Library, LibraryError, sound_cache_dir
 
 STARTER_TYPES = {
-    CueType.MUSIC_BED: 4,
+    CueType.MUSIC_BED: 16,
     CueType.STINGER: 3,
     CueType.AMBIENCE: 5,
     CueType.SFX: 11,

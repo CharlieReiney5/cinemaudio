@@ -38,7 +38,7 @@ The signature feature.
 - Curated starter library of royalty-free music beds, stingers, ambiences and SFX with license metadata (SND-6).
 - Mixer: ducking, crossfades, SFX timing, loudness and peak checks (SND-4).
 - One generated-SFX adapter (for example ElevenLabs sound effects) behind the SFX interface.
-- Music follows real scenes in three steps, each its own node: `segment_scenes` cuts chapters into scenes, `tone` writes a music plan (a tone line, mood, energy, tempo and why the music may change), and `score` picks a bed per tone under hard timing rules. Keyword rules fill every step for free; an LLM toner, more beds and an OpenAI-compatible provider follow in the next PR.
+- Music follows real scenes in three steps, each its own node: `segment_scenes` cuts chapters into scenes, `tone` writes a music plan (a tone line, mood, energy, tempo and why the music may change), and `score` picks a bed per tone under hard timing rules. Keyword rules fill every step for free; an LLM tone agent (one cached conversation per book) is opt-in, and the starter library has 16 beds (8 moods, each at two energies).
 
 **Exit check:** blind A/B on 3 scenes, plain vs. scored; most listeners prefer scored (M1). First demo clip in the README.
 
@@ -110,6 +110,8 @@ Parked until Phases 2 and 3 are demoed. Pick any, in any order:
 | Dec 23 2026 | Music pairing in three nodes: split chapters into scenes, describe each scene's tone (and turns inside it), then match music to the tone. The music changes only at a scene break, a reveal or attack, or a confident shift; the timing rules are in code: every bed plays at least 25 s and the music changes at most once every 30 s | Charlie |
 | Dec 23 2026 | Scene splitting: rules by default (markers like `* * *` and section headings always break; jumps in time or place and wide gaps break only between scenes of 1,500+ characters), LLM splitter opt-in with `providers.scenes` | Proposed in the scene-splitting PR |
 | Dec 23 2026 | Eight music moods: calm, warm, playful, romantic, intrigue, tense, action, somber, each with energy 1 to 5 and a tempo | Proposed in the scene-splitting PR |
+| Dec 23 2026 | The LLM tone step passes earlier chapters as context in one conversation, so each call reuses the last call's prompt at the cheaper cached rate; it restarts with a short recap when the history passes about 50k tokens | Charlie (cached conversation); restart rule proposed in the tone PR |
+| Dec 23 2026 | OpenAI-compatible hosts (Kimi, DeepSeek, OpenRouter, Qwen, any `base_url`) are script LLM providers, so low-cost models work for every LLM step | Charlie asked; proposed in the tone PR |
 | Dec 17 2026 | Phase 2: ElevenLabs sound effects is the first generated-SFX adapter, opt-in and key-gated; nothing in CI calls it | Proposed in the Phase 2 PR |
 
 Open questions live in [prd.md](prd.md#open-questions).

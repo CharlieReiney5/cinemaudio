@@ -13,7 +13,7 @@ from cinemaudio.keys import KeyStore, MissingKeyError
 from cinemaudio.providers import SCRIPT_LLMS, VOICES, ProviderContext, ProviderError, kokoro
 from cinemaudio.providers.base import Registry
 from cinemaudio.providers.fake import FakeVoice
-from cinemaudio.providers.llm import LangChainScriptLLM
+from cinemaudio.providers.llm import LangChainScriptLLM, url_problem
 
 
 def context(keys: KeyStore, tmp_path: Path, **settings: Any) -> ProviderContext:
@@ -182,3 +182,121 @@ def test_keyless_llm_builds_without_a_key(keys: KeyStore, monkeypatch: pytest.Mo
     llm = LangChainScriptLLM("ollama", "llama3.1", keys)
     assert llm.chat_model() == "chat-model"  # type: ignore[comparison-overlap]
     assert seen == {"model": "llama3.1", "model_provider": "ollama", "temperature": 0}
+
+
+@pytest.fixture
+def fake_init(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+
+    def init(model: str, **kwargs: Any) -> str:
+        seen.update(kwargs, model=model)
+        return "chat-model"
+
+    monkeypatch.setattr("langchain.chat_models.init_chat_model", init)
+    return seen
+
+
+def test_openai_compatible_hosts_use_the_openai_client(
+    keys: KeyStore, tmp_path: Path, fake_init: dict[str, Any]
+) -> None:
+    keys.set("kimi", "sk-kimi")
+    llm = SCRIPT_LLMS.create("kimi:kimi-k3.1-pro", context(keys, tmp_path))
+    assert llm.fingerprint() == "kimi:kimi-k3.1-pro"
+    assert llm.chat_model() == "chat-model"  # type: ignore[comparison-overlap]
+    assert fake_init == {
+        "model": "kimi-k3.1-pro",
+        "model_provider": "openai",
+        "base_url": "https://api.moonshot.ai/v1",
+        "api_key": "sk-kimi",
+        "temperature": 0,
+    }
+
+
+def test_a_host_address_can_be_set(
+    keys: KeyStore, tmp_path: Path, fake_init: dict[str, Any]
+) -> None:
+    keys.set("qwen", "sk-qwen")
+    url = "https://ws-1234.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+    ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": url})
+    SCRIPT_LLMS.create("qwen:qwen-plus", ctx).chat_model()
+    assert fake_init["base_url"] == url
+    assert fake_init["api_key"] == "sk-qwen"
+
+
+@pytest.mark.parametrize(
+    ("spec", "error"),
+    [
+        ("kimi", "name a model for kimi"),
+        ("qwen:qwen-plus", r"set base_url under \[settings.qwen\]"),
+        ("openai_compatible:my-model", r"\[settings.openai_compatible\]"),
+    ],
+)
+def test_compatible_hosts_explain_what_they_need(
+    keys: KeyStore, tmp_path: Path, spec: str, error: str
+) -> None:
+    with pytest.raises(ProviderError, match=error):
+        SCRIPT_LLMS.create(spec, context(keys, tmp_path))
+
+
+def test_compatible_host_needs_its_own_key(keys: KeyStore, tmp_path: Path) -> None:
+    llm = SCRIPT_LLMS.create("deepseek:deepseek-chat", context(keys, tmp_path))
+    with pytest.raises(MissingKeyError, match="cinemaudio keys set deepseek"):
+        llm.chat_model()
+
+
+@pytest.mark.parametrize(
+    ("url", "ok"),
+    [
+        ("https://api.moonshot.ai/v1", True),
+        ("http://localhost:8000/v1", True),
+        ("http://127.0.0.1:1234/v1", True),
+        ("http://[::1]:8000/v1", True),
+        ("http://my-gpu-box.lan:8000/v1", False),
+        ("http://203.0.113.9/v1", False),
+        ("ftp://example.com/v1", False),
+        ("api.example.com/v1", False),
+    ],
+)
+def test_keys_only_travel_encrypted(url: str, ok: bool) -> None:
+    assert (url_problem(url) is None) is ok
+
+
+def test_a_plain_http_host_is_refused(keys: KeyStore, tmp_path: Path) -> None:
+    ctx = ProviderContext(
+        keys=keys, cache_dir=tmp_path, settings={"base_url": "http://gateway.example.com/v1"}
+    )
+    with pytest.raises(ProviderError, match="would send your key unencrypted"):
+        SCRIPT_LLMS.create("openai_compatible:my-model", ctx)
+
+
+@pytest.mark.parametrize(
+    ("spec", "url", "ok"),
+    [
+        ("kimi:kimi-k3.1-pro", "https://api.moonshot.cn/v1", True),
+        ("kimi:kimi-k3.1-pro", "https://kimi-proxy.example.com/v1", False),
+        ("deepseek:deepseek-chat", "https://api.deepseek.com.evil.example/v1", False),
+        ("qwen:qwen-plus", "https://qwen.example.com/compatible-mode/v1", False),
+        ("qwen:qwen-plus", "https://aliyuncs.com.example.net/v1", False),
+        ("qwen:qwen-plus", "https://someones-bucket.oss-cn-hangzhou.aliyuncs.com/v1", False),
+        ("qwen:qwen-plus", "https://my-app.cn-hangzhou.fcapp.aliyuncs.com/v1", False),
+        ("qwen:qwen-plus", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", True),
+        ("qwen:qwen-plus", "https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", True),
+        ("openai_compatible:my-model", "https://gateway.example.com/v1", True),
+        ("openai_compatible:my-model", "http://localhost:8000/v1", True),
+    ],
+)
+def test_named_hosts_are_pinned(
+    keys: KeyStore, tmp_path: Path, spec: str, url: str, ok: bool
+) -> None:
+    ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": url})
+    if ok:
+        assert SCRIPT_LLMS.create(spec, ctx).fingerprint() == spec
+    else:
+        with pytest.raises(ProviderError, match="must be one of its own hosts"):
+            SCRIPT_LLMS.create(spec, ctx)
+
+
+def test_a_malformed_address_is_a_provider_error(keys: KeyStore, tmp_path: Path) -> None:
+    ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": "https://[::1/v1"})
+    with pytest.raises(ProviderError, match="isn't a valid address"):
+        SCRIPT_LLMS.create("openai_compatible:my-model", ctx)

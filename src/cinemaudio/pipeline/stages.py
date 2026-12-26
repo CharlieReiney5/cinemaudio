@@ -153,6 +153,8 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             plan.check_against(script)
             ctx.cache.save_model("tone", key, plan)
             result.trace.write(build / "traces")
+            for note in result.notes:
+                ctx.report(f"tone: {note}")
         _publish(build / "music-plan.json", plan)
         ctx.report(f"tone: {len(plan.segments)} music segments ({toner.fingerprint()})")
         return {"music_plan": plan, "completed": [Stage.TONE]}

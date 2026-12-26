@@ -399,6 +399,205 @@ def _bed_somber(s: Synth) -> Audio:
     return finish(s.reverb(out, 3.0, 0.4, loop=True))
 
 
+def _ostinato(
+    s: Synth,
+    out: Signal,
+    notes: Sequence[int],
+    step: float,
+    *,
+    gain: float,
+    t60: float,
+    every: int = 1,
+) -> None:
+    """Pluck ``notes`` in turn, one every ``step`` seconds, around the whole loop."""
+    count = round(len(out) / s.rate / step)
+    for i in range(0, count, every):
+        note = notes[i % len(notes)]
+        s.place(out, s.pluck(midi(note), max(0.4, t60 * 1.5), t60=t60), i * step, gain, wrap=True)
+
+
+def _pulse(
+    s: Synth, out: Signal, beat: float, *, freq: float, gain: float, accent: int = 0
+) -> None:
+    """Low drum hits every ``beat`` seconds; every ``accent``-th one is louder."""
+    count = round(len(out) / s.rate / beat)
+    for i in range(count):
+        loud = accent and i % accent == 0
+        s.place(out, s.thud(freq, 0.3, t60=0.16), i * beat, 1.3 if loud else 0.8, wrap=True)
+
+
+@recipe("bed_calm")
+def _bed_calm(s: Synth) -> Audio:
+    """Make a still C major pad, Cmaj7 to Fmaj7, with a rare bell far off."""
+    chords = [(48, 55, 59, 64), (53, 57, 60, 64), (48, 55, 59, 64), (45, 52, 59, 64)]
+    beat = 6.0
+    out = _pad_progression(s, chords, beat, hi=1600, bright=2.0)
+    for i in (0, 2):
+        s.place(out, s.bell(midi(76), 4.0, ratio=2.0, index=0.8, t60=3.0), i * beat + 2.5, 0.06,
+                wrap=True)  # fmt: skip
+    return finish(s.reverb(out, 3.5, 0.45, loop=True))
+
+
+@recipe("bed_calm_flow")
+def _bed_calm_flow(s: Synth) -> Audio:
+    """Make a slow, soft arpeggio in G major over a quiet pad: calm, but moving."""
+    chords = [(43, 55, 59, 62), (40, 52, 55, 59), (36, 48, 55, 60), (38, 50, 54, 57)]
+    beat = 5.0
+    out = _pad_progression(s, chords, beat, hi=1400, bright=2.0) * 0.7
+    for i, notes in enumerate(chords):
+        arp = [*notes[1:], notes[1] + 12]
+        for k, note in enumerate(arp * 2):
+            s.place(out, s.pluck(midi(note + 12), 1.6, t60=1.1), i * beat + k * beat / 8, 0.22,
+                    wrap=True)  # fmt: skip
+    return finish(s.reverb(out, 3.0, 0.4, loop=True))
+
+
+@recipe("bed_warm_lift")
+def _bed_warm_lift(s: Synth) -> Audio:
+    """Make the fireside chords with a light pizzicato pulse at 84 bpm: warm, on the move."""
+    chords = [(50, 57, 62, 66), (43, 55, 62, 67), (47, 54, 62, 66), (45, 52, 61, 64)] * 2
+    beat = 60 / 84 * 4
+    out = _pad_progression(s, chords, beat, hi=2200)
+    for i, notes in enumerate(chords):
+        figure = [notes[0], notes[2], notes[1] + 12, notes[2]]
+        for k, note in enumerate(figure):
+            s.place(out, s.pluck(midi(note), 0.8, t60=0.45), i * beat + k * beat / 4, 0.5,
+                    wrap=True)  # fmt: skip
+    return finish(s.reverb(out, 2.4, 0.3, loop=True))
+
+
+@recipe("bed_playful")
+def _bed_playful(s: Synth) -> Audio:
+    """Make bouncing staccato plucks in F major at 112 bpm, with a skipping bass."""
+    eighth = 60 / 112 / 2
+    bars = [(41, 65, 69, 72), (46, 65, 70, 74), (48, 64, 67, 72), (41, 65, 69, 72)] * 2
+    out = s.silence(eighth * 8 * len(bars))
+    for i, notes in enumerate(bars):
+        start = i * eighth * 8
+        for k, note in enumerate((notes[0], notes[0] + 7, notes[0] + 12, notes[0] + 7)):
+            s.place(out, s.pluck(midi(note - 12), 0.7, t60=0.35), start + k * 2 * eighth, 0.8,
+                    wrap=True)  # fmt: skip
+        for k, step in enumerate((1, 2, 4, 5, 7)):
+            note = notes[1 + k % 3]
+            s.place(out, s.pluck(midi(note), 0.4, t60=0.18), start + step * eighth, 0.4,
+                    wrap=True)  # fmt: skip
+    return finish(s.reverb(s.filtered(out, 60, 5000), 1.4, 0.22, loop=True))
+
+
+@recipe("bed_playful_bright")
+def _bed_playful_bright(s: Synth) -> Audio:
+    """Make a quick, cheeky C major figure at 132 bpm with bell sparkles: high spirits."""
+    eighth = 60 / 132 / 2
+    bars = [(48, 72, 76, 79), (53, 72, 77, 81), (55, 71, 74, 79), (48, 72, 76, 79)] * 2
+    out = s.silence(eighth * 8 * len(bars))
+    for i, notes in enumerate(bars):
+        start = i * eighth * 8
+        for k in range(4):
+            s.place(out, s.pluck(midi(notes[0] - 12 + (7 if k % 2 else 0)), 0.5, t60=0.25),
+                    start + k * 2 * eighth, 0.8, wrap=True)  # fmt: skip
+        for step in range(8):
+            note = notes[1 + (step * 2) % 3]
+            s.place(out, s.pluck(midi(note), 0.3, t60=0.12), start + step * eighth, 0.32,
+                    wrap=True)  # fmt: skip
+        s.place(out, s.bell(midi(notes[-1] + 12), 1.5, ratio=3.5, index=1.0, t60=0.8),
+                start + 6 * eighth, 0.08, wrap=True)  # fmt: skip
+    return finish(s.reverb(s.filtered(out, 70, 6000), 1.2, 0.2, loop=True))
+
+
+@recipe("bed_romantic")
+def _bed_romantic(s: Synth) -> Audio:
+    """Make lush, slow strings in E-flat major with a gentle vibrato: tender, longing."""
+    chords = [
+        (51, 58, 63, 67, 70),
+        (48, 55, 63, 67, 72),
+        (44, 56, 60, 63, 68),
+        (46, 53, 58, 62, 65),
+    ]
+    beat = 5.5
+    out = s.silence(beat * len(chords))
+    for i, notes in enumerate(chords):
+        voice = s.chord(notes, beat + 2.5, attack=2.2, release=2.5, rolloff=1.5, vibrato=0.004)
+        s.place(out, voice, i * beat, wrap=True)
+    return finish(s.reverb(s.filtered(out, 60, 2600, order=2), 3.2, 0.42, loop=True))
+
+
+@recipe("bed_romantic_swell")
+def _bed_romantic_swell(s: Synth) -> Audio:
+    """Make the tender strings with a singing top line that rises and falls."""
+    chords = [(51, 58, 63, 67), (48, 55, 63, 67), (44, 56, 60, 63), (46, 53, 58, 62)] * 2
+    melody = [79, 77, 75, 74, 75, 79, 82, 77]
+    beat = 4.0
+    out = _pad_progression(s, chords, beat, hi=2400, bright=1.5)
+    for i, note in enumerate(melody):
+        line = s.tone(midi(note), beat + 1.0, rolloff=1.3, vibrato=0.005)
+        s.place(out, line * s.envelope(beat + 1.0, 0.8, 1.6), i * beat, 0.18, wrap=True)
+    return finish(s.reverb(out, 3.0, 0.4, loop=True))
+
+
+@recipe("bed_intrigue_low")
+def _bed_intrigue_low(s: Synth) -> Audio:
+    """Make a hushed A minor: a low pad and a few slow, questioning plucks."""
+    chords = [(45, 52, 57, 60), (41, 53, 57, 60), (40, 52, 56, 59), (45, 52, 57, 64)]
+    beat = 5.0
+    out = _pad_progression(s, chords, beat, hi=900, bright=2.0) * 0.9
+    _ostinato(s, out, [57, 60, 64, 63, 59, 56], beat / 3, gain=0.3, t60=0.7, every=2)
+    return finish(s.reverb(out, 2.6, 0.38, loop=True))
+
+
+@recipe("bed_tense_low")
+def _bed_tense_low(s: Synth) -> Audio:
+    """Make a low, slowly breathing drone with a faint high cluster: quiet dread."""
+    length = 30.0
+    t = s.t(length)
+    drone = s.filtered(s.tone(midi(37), length, rolloff=1.3), 30, 500)
+    breath = 0.6 + 0.4 * np.sin(2 * np.pi * t / 15) ** 2
+    cluster = sum(
+        (s.tone(midi(m), length, rolloff=2.0, vibrato=0.002) for m in (73, 74)),
+        s.silence(length),
+    )
+    out = drone * breath + 0.12 * s.filtered(cluster, 400, 3000) * (1 - breath + 0.3)
+    return finish(s.reverb(out, 3.0, 0.4, loop=True))
+
+
+@recipe("bed_action")
+def _bed_action(s: Synth) -> Audio:
+    """Make a driving D minor ostinato at 140 bpm over low drum hits: pursuit."""
+    eighth = 60 / 140 / 2
+    length = eighth * 64
+    out = s.silence(length)
+    _ostinato(s, out, [50, 50, 53, 50, 57, 50, 55, 53], eighth, gain=0.55, t60=0.2)
+    _pulse(s, out, eighth * 2, freq=55, gain=0.8, accent=4)
+    low = s.filtered(s.tone(midi(38), length, rolloff=1.4), 30, 400)
+    return finish(s.reverb(s.filtered(out, 40, 5000) + 0.3 * low, 1.2, 0.18, loop=True))
+
+
+@recipe("bed_action_peak")
+def _bed_action_peak(s: Synth) -> Audio:
+    """Make the pursuit at full tilt: 152 bpm, doubled drums and a tremolo cluster."""
+    eighth = 60 / 152 / 2
+    length = eighth * 64
+    t = s.t(length)
+    out = s.silence(length)
+    _ostinato(s, out, [50, 53, 57, 53, 50, 56, 53, 56], eighth, gain=0.55, t60=0.18)
+    _pulse(s, out, eighth, freq=52, gain=0.8, accent=4)
+    cluster = sum((s.tone(midi(m), length, rolloff=1.8) for m in (62, 63, 68)), s.silence(length))
+    out += 0.25 * s.filtered(cluster, 300, 3500) * (0.6 + 0.4 * np.sin(2 * np.pi * 12 * t))
+    return finish(s.reverb(s.filtered(out, 40, 6000), 1.0, 0.16, loop=True))
+
+
+@recipe("bed_somber_deep")
+def _bed_somber_deep(s: Synth) -> Audio:
+    """Make a very slow, low B-flat minor: grief that barely moves."""
+    chords = [
+        (34, 46, 53, 58, 61),
+        (30, 46, 54, 58, 61),
+        (39, 46, 51, 58, 63),
+        (41, 48, 53, 57, 60),
+    ]
+    out = _pad_progression(s, chords, 7.0, hi=900, bright=2.2)
+    return finish(s.reverb(out, 3.8, 0.45, loop=True))
+
+
 # ------------------------------------------------------------------- stingers
 
 
