@@ -12,7 +12,9 @@ all through ``langchain-openai`` (``uv sync --extra openai``) with a ``base_url`
   address. A ``base_url`` under ``[settings.<name>]`` may only pick another of the
   host's own addresses (Kimi's China region, ``api.moonshot.cn``).
 * ``qwen:<model>`` needs ``base_url`` set, because Qwen's address names your own
-  Model Studio workspace; it must be an ``https://`` address on ``aliyuncs.com``.
+  Model Studio workspace; it must be an ``https://`` DashScope address or your
+  workspace's ``<id>.<region>.maas.aliyuncs.com``, never any other Alibaba Cloud host,
+  since anyone can host a site somewhere on ``aliyuncs.com``.
 * ``openai_compatible:<model>`` takes any ``base_url`` (a vLLM or LM Studio server, a
   gateway, another host).
 
@@ -24,6 +26,7 @@ these hosts, so their specs must name one: there is no default to go stale.
 """
 
 import ipaddress
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -49,14 +52,16 @@ class Host:
     default: str | None
     """The address used when the project sets none."""
     names: tuple[str, ...] = ()
-    """Host names a ``base_url`` may use; with ``domain`` unset and none given, any host."""
-    domain: str | None = None
-    """Or any host under this domain (Qwen's per-workspace addresses)."""
+    """Host names a ``base_url`` may use; with no ``pattern`` either, any host."""
+    pattern: re.Pattern[str] | None = None
+    """Or host names that match this (Qwen's per-workspace Model Studio addresses)."""
+    describe: str = ""
+    """How to name the allowed hosts in an error."""
 
     @property
     def pinned(self) -> bool:
         """Whether the key may only go to this provider's own hosts."""
-        return bool(self.names or self.domain)
+        return bool(self.names or self.pattern)
 
     def allows(self, hostname: str) -> bool:
         """Whether ``hostname`` is one of this provider's own hosts."""
@@ -64,14 +69,19 @@ class Host:
             return True
         if hostname in self.names:
             return True
-        return self.domain is not None and hostname.endswith("." + self.domain)
+        return self.pattern is not None and bool(self.pattern.fullmatch(hostname))
 
 
 OPENAI_COMPATIBLE: dict[str, Host] = {
     "kimi": Host("https://api.moonshot.ai/v1", ("api.moonshot.ai", "api.moonshot.cn")),
     "deepseek": Host("https://api.deepseek.com", ("api.deepseek.com",)),
     "openrouter": Host("https://openrouter.ai/api/v1", ("openrouter.ai",)),
-    "qwen": Host(None, domain="aliyuncs.com"),
+    "qwen": Host(
+        None,
+        ("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"),
+        pattern=re.compile(r"[a-z0-9-]+\.[a-z0-9-]+\.maas\.aliyuncs\.com"),
+        describe="DashScope, or your Model Studio workspace on <region>.maas.aliyuncs.com",
+    ),
     "openai_compatible": Host(None),
 }
 """Hosts that speak the OpenAI chat API, and where each may send its key."""
@@ -138,15 +148,19 @@ def url_problem(url: str) -> str | None:
     only for a server on this machine (``localhost`` or a loopback address), like a
     local vLLM or LM Studio, where nothing crosses the network.
     """
-    parts = urlsplit(url)
-    if parts.scheme == "https" and parts.hostname:
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname
+    except ValueError:  # a malformed address, like an unclosed [ for an IPv6 host
+        return f"{url!r} isn't a valid address"
+    if parts.scheme == "https" and hostname:
         return None
-    if parts.scheme != "http" or not parts.hostname:
+    if parts.scheme != "http" or not hostname:
         return f"{url!r} isn't an https:// address"
-    if parts.hostname == "localhost" or parts.hostname.endswith(".localhost"):
+    if hostname == "localhost" or hostname.endswith(".localhost"):
         return None
     try:
-        if ipaddress.ip_address(parts.hostname).is_loopback:
+        if ipaddress.ip_address(hostname).is_loopback:
             return None
     except ValueError:
         pass
@@ -174,7 +188,7 @@ def _compatible_factory(provider: str, host: Host) -> None:
             raise ProviderError(f"base_url for {provider}: {problem}")
         hostname = urlsplit(url).hostname or ""
         if not host.allows(hostname) or (host.pinned and urlsplit(url).scheme != "https"):
-            own = ", ".join(host.names) or f"an https:// address on {host.domain}"
+            own = host.describe or ", ".join(host.names)
             raise ProviderError(
                 f"base_url for {provider} must be one of its own hosts ({own}), so a project "
                 f"file can't send your {provider} key elsewhere; for any other server use "

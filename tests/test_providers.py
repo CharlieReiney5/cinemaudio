@@ -277,6 +277,10 @@ def test_a_plain_http_host_is_refused(keys: KeyStore, tmp_path: Path) -> None:
         ("deepseek:deepseek-chat", "https://api.deepseek.com.evil.example/v1", False),
         ("qwen:qwen-plus", "https://qwen.example.com/compatible-mode/v1", False),
         ("qwen:qwen-plus", "https://aliyuncs.com.example.net/v1", False),
+        ("qwen:qwen-plus", "https://someones-bucket.oss-cn-hangzhou.aliyuncs.com/v1", False),
+        ("qwen:qwen-plus", "https://my-app.cn-hangzhou.fcapp.aliyuncs.com/v1", False),
+        ("qwen:qwen-plus", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", True),
+        ("qwen:qwen-plus", "https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", True),
         ("openai_compatible:my-model", "https://gateway.example.com/v1", True),
         ("openai_compatible:my-model", "http://localhost:8000/v1", True),
     ],
@@ -290,3 +294,9 @@ def test_named_hosts_are_pinned(
     else:
         with pytest.raises(ProviderError, match="must be one of its own hosts"):
             SCRIPT_LLMS.create(spec, ctx)
+
+
+def test_a_malformed_address_is_a_provider_error(keys: KeyStore, tmp_path: Path) -> None:
+    ctx = ProviderContext(keys=keys, cache_dir=tmp_path, settings={"base_url": "https://[::1/v1"})
+    with pytest.raises(ProviderError, match="isn't a valid address"):
+        SCRIPT_LLMS.create("openai_compatible:my-model", ctx)
