@@ -95,6 +95,14 @@ def test_mix_and_review(
     again, reused = mix(renders, pauses(script, scene, settings), settings, tmp_path, out, "demo")
     assert (again, reused) == (result, True)
 
+    # A record from an older cinemaudio, or damaged on disk, means mix again, not crash.
+    for stale in ('{"key": "old", "unknown_field": 1}', "{not json"):
+        (out / "mix.json").write_text(stale, encoding="utf-8")
+        redone, reused = mix(
+            renders, pauses(script, scene, settings), settings, tmp_path, out, "demo"
+        )
+        assert (redone, reused) == (result, False)
+
     report = review(script, scene, casting, tmp_path / result.mp3, settings)
     assert report.passed, report.checks
     assert report.integrated_lufs == pytest.approx(-16, abs=0.5)

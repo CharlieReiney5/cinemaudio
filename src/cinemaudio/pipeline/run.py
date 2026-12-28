@@ -3,7 +3,8 @@
 LangGraph saves the state to SQLite after every stage. A run that fails leaves its
 thread with stages still to go, so the next ``cinemaudio run`` resumes that thread
 from the failed stage instead of starting over. A finished thread, a changed config
-or source text, or ``fresh=True`` starts a new one. Expensive work (the script, each
+or file it names (source text, cue sheet, sound libraries), or ``fresh=True`` starts
+a new one. Expensive work (the script, each
 spoken line, the mix) is also content-cached, so even a fresh run only redoes what
 changed.
 """
@@ -112,17 +113,34 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
 
 
 def _run_key(ctx: RunContext) -> str:
-    """Identify what a run was made from: the config, the sound style and the source.
+    """Identify what a run was made from: the config, the sound style and its files.
 
-    Earlier stages' outputs live in the checkpoint, so a run made from an older
-    source must not be resumed: its script would be stale. The style counts too,
-    because ``run --sound`` overrides the config without changing it.
+    Earlier stages' outputs live in the checkpoint, so a run made from older input
+    files must not be resumed: its script or cue sheet would be stale. That covers
+    every file the config names, not just the source: after a mix fails on a sound
+    from a hand-edited cue sheet or a user library, fixing that file has to take
+    effect on the next run. The style counts too, because ``run --sound`` overrides
+    the config without changing it.
+    """
+    project = ctx.project
+    sound = project.config.sound
+    named = [
+        project.source_path,
+        *(project.root / path for path in sound.libraries),
+        *([project.root / sound.cues] if sound.cues is not None else []),
+    ]
+    return content_key(project.config, [_digest(path) for path in named], ctx.style.name)
+
+
+def _digest(path: Path) -> str | None:
+    """SHA-256 of a file's bytes, or ``None`` if it can't be read.
+
+    A missing file is reported clearly by the stage that reads it.
     """
     try:
-        source = hashlib.sha256(ctx.project.source_path.read_bytes()).hexdigest()
+        return hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
-        source = None  # the ingest stage reports a missing file clearly
-    return content_key(ctx.project.config, source, ctx.style.name)
+        return None
 
 
 def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:
