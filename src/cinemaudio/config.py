@@ -17,6 +17,7 @@ Example::
 
     [providers]
     script = "rules"    # or "anthropic:claude-sonnet-5-5", "ollama:llama3.1"
+    scenes = "rules"    # where scenes start; or an LLM spec
     voice = "kokoro"    # or "fake" for a dry run
     director = "rules"  # the sound director; or an LLM spec
 
@@ -83,6 +84,7 @@ class ProvidersSection(_Section):
     """
 
     script: str = "rules"
+    scenes: str = Field(default="rules", description="Scene splitter: rules or an LLM spec.")
     voice: str = "kokoro"
     director: str = Field(default="rules", description="Sound director: rules or an LLM spec.")
     music: str = "library"
@@ -231,6 +233,7 @@ path = {source}
 
 [providers]
 script = "rules"     # rule-based speaker attribution; or "anthropic:claude-sonnet-5-5"
+scenes = "rules"     # scene breaks from markers, headings, time jumps; or an LLM spec
 voice = "kokoro"     # free local voices (uv sync --extra kokoro); or "fake" for a dry run
 director = "rules"   # sound director; or an LLM spec like "anthropic:claude-sonnet-5-5"
 sfx = "library"      # only cues that ask to generate use this; e.g. "elevenlabs"

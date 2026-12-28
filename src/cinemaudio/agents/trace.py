@@ -1,9 +1,12 @@
 """Decision traces (AGT-4): a readable record of why an agent decided what it did."""
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class TraceStep(BaseModel):
@@ -22,6 +25,15 @@ class DecisionTrace(BaseModel):
 
     agent: str
     steps: list[TraceStep] = Field(default_factory=list)
+
+    @classmethod
+    def merged(cls, agent: str, traces: "Iterable[DecisionTrace]") -> "DecisionTrace":
+        """Join several runs' traces into one, numbering their steps in order."""
+        out = cls(agent=agent)
+        for trace in traces:
+            offset = len(out.steps)
+            out.steps += [s.model_copy(update={"step": s.step + offset}) for s in trace.steps]
+        return out
 
     def write(self, directory: Path) -> Path:
         """Save the trace as ``<directory>/<agent>.trace.json`` and return the path."""

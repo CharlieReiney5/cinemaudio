@@ -2,10 +2,11 @@
 
 It reads each scene the way a sound designer skims a page:
 
-* **Music beds** follow the mood. Every line gets a score per mood from a small
-  word list; a sliding window smooths those scores, and the bed only changes when a
-  new mood clearly wins and the current bed has played long enough, so the music
-  doesn't flicker. Adjacent beds overlap, which the mixer turns into a crossfade.
+* **Music beds** follow the music plan from the tone stage (or the keyword
+  :class:`~cinemaudio.sound.tone.RulesToner` when there is none). Each segment's
+  tone picks a bed, and :mod:`cinemaudio.sound.music` decides which changes the
+  timing rules allow, so the music changes at scene breaks and real turns but never
+  flickers. Adjacent beds overlap, which the mixer turns into a crossfade.
 * **Ambience** follows the setting the narration names (a fire, a street, rain,
   a crowd). Settings are sticky: the room stays until the text clearly moves.
 * **Spot effects** come from narration that describes a sound ("a sharp pull at
@@ -27,30 +28,33 @@ from cinemaudio.agents.trace import DecisionTrace, TraceStep
 from cinemaudio.mix import LEAD_IN_MS
 from cinemaudio.schemas import (
     Anchor,
+    Change,
     Cue,
     CueSheet,
     CueType,
     LibraryRequest,
     LineKind,
+    Mood,
+    MusicPlan,
     Scene,
     Script,
     ScriptLine,
 )
 from cinemaudio.sound.library import Library
+from cinemaudio.sound.music import plan_beds
 from cinemaudio.sound.style import Style
-from cinemaudio.sound.timeline import SPOT_EFFECT_MS, Timeline
+from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Timeline
+from cinemaudio.sound.tone import RulesToner
 
-RULES_VERSION = "3"
-MOOD_WINDOW = 4
-"""Lines on each side of a line that count toward its smoothed mood."""
-MOOD_MARGIN = 2
-"""How many more mood words a new mood needs before the bed changes."""
-MIN_BED_MS = 25_000
+RULES_VERSION = "4"
 MIN_SETTING_MS = 20_000
 BED_CROSSFADE_MS = 3_000
 BED_INTENSITY = 0.8
 """Beds run under the whole scene, so they sit high enough to hear under speech."""
-TENSE_BED_INTENSITY = 0.9
+BED_INTENSITY_PER_ENERGY = 0.05
+"""Each energy step above 2 lifts a bed this much (energy 4 sits at 0.9)."""
+STING_MOODS = frozenset({Mood.TENSE, Mood.ACTION})
+STING_CHANGES = frozenset({Change.ATTACK, Change.REVEAL})
 SFX_REPEAT_GAP_MS = 90_000
 """Least time before the same effect plays again. The library is small, so a sound
 heard twice in quick succession stands out as a repeat rather than a new event."""
@@ -58,34 +62,11 @@ SFX_MIN_GAP_MS = 2_000
 """Two effects closer than this blur into each other."""
 SFX_WINDOW_MS = 60_000
 """The style's effects-per-minute budget is counted over any window this long."""
-DEFAULT_MOOD = "warm"
 
 
 def _words(*stems: str) -> re.Pattern[str]:
     return re.compile(r"\b(?:" + "|".join(stems) + r")", re.IGNORECASE)
 
-
-MOODS: dict[str, re.Pattern[str]] = {
-    "warm": _words(
-        "laugh", "smil", "chuckl", "kindly", "glad", "pleasure", "cheer", "comfort",
-        "friend", "warm", "gentle", "happ", "delight", "merr", "affection", "fond",
-    ),
-    "intrigue": _words(
-        "strange", "curious", "singular", "remarkable", "myster", "secret", "puzzl",
-        "deduc", "observ", "clue", "note", "letter", "incognito", "disguis", "infer",
-        "wonder", "peculiar", "conceal", "mask", "investigat", "problem",
-    ),
-    "tense": _words(
-        "danger", "fight", "struggl", "scream", "shriek", "cry", "cried", "blood",
-        "rush", "seiz", "pistol", "revolver", "police", "attack", "alarm", "panic",
-        "fear", "afraid", "terror", "threat", "struck", "blow", "quarrel", "flame",
-        "smoke", "burn", "escape", "desperate", "violen", "sudden", "crash", "fell",
-    ),
-    "somber": _words(
-        "sad", "sorrow", "grief", "mourn", "death", "dead", "dying", "died", "tears",
-        "weep", "wept", "lonel", "melanchol", "alas", "regret", "gloom", "funeral",
-    ),
-}  # fmt: skip
 
 SETTINGS: dict[str, tuple[re.Pattern[str], str]] = {
     "fireplace": (
@@ -146,9 +127,14 @@ class SoundDirector(Protocol):
         ...
 
     def score(
-        self, script: Script, timeline: Timeline, library: Library, style: Style
+        self,
+        script: Script,
+        timeline: Timeline,
+        library: Library,
+        style: Style,
+        plan: MusicPlan | None = None,
     ) -> ScoreResult:
-        """Place cues for the whole script."""
+        """Place cues for the whole script, following ``plan`` for the music."""
         ...
 
 
@@ -184,22 +170,27 @@ class RulesDirector:
         return f"sound-rules/{RULES_VERSION}"
 
     def score(
-        self, script: Script, timeline: Timeline, library: Library, style: Style
+        self,
+        script: Script,
+        timeline: Timeline,
+        library: Library,
+        style: Style,
+        plan: MusicPlan | None = None,
     ) -> ScoreResult:
-        """Score every scene."""
+        """Lay the beds from the music plan, then score every scene."""
         draft = _Draft(DecisionTrace(agent="sound_director"))
         if style.any_sound:
+            if style.beds:
+                self._beds(
+                    script, plan or RulesToner().tone(script).plan, timeline, library, style, draft
+                )
             for scene in script.scenes():
-                self._scene(scene, timeline, library, style, draft)
+                self._scene(scene, timeline, style, draft)
             if style.stingers:
                 self._ending(script, timeline, draft)
         return ScoreResult(CueSheet(cues=draft.cues), draft.trace)
 
-    def _scene(
-        self, scene: Scene, timeline: Timeline, library: Library, style: Style, draft: _Draft
-    ) -> None:
-        if style.beds:
-            self._beds(scene, timeline, library, style, draft)
+    def _scene(self, scene: Scene, timeline: Timeline, style: Style, draft: _Draft) -> None:
         if style.ambience:
             self._ambience(scene, timeline, draft)
         if style.sfx_per_minute:
@@ -208,43 +199,58 @@ class RulesDirector:
     # ------------------------------------------------------------- music beds
 
     def _beds(
-        self, scene: Scene, timeline: Timeline, library: Library, style: Style, draft: _Draft
+        self,
+        script: Script,
+        plan: MusicPlan,
+        timeline: Timeline,
+        library: Library,
+        style: Style,
+        draft: _Draft,
     ) -> None:
-        segments = list(mood_segments(scene.lines, timeline, seed=_seed_mood(scene, library)))
-        for index, (first, mood, evidence) in enumerate(segments):
-            match = library.search(CueType.MUSIC_BED, moods=[mood], limit=1)
-            if not match:
-                continue
-            line = scene.lines[first]
-            is_last = index == len(segments) - 1
-            start = timeline.lines[line.id].start_ms
-            offset = -LEAD_IN_MS if first == 0 else -BED_CROSSFADE_MS // 2
-            if is_last:
-                duration: int | Literal["scene_end"] = "scene_end"
+        beds = plan_beds(plan, timeline, library)
+        last_scene = list(script.scenes())[-1].id
+        per_scene: dict[str, int] = {}
+        for index, bed in enumerate(beds):
+            seg = bed.segment
+            number = per_scene[seg.scene_id] = per_scene.get(seg.scene_id, 0) + 1
+            offset = -LEAD_IN_MS if index == 0 else -BED_CROSSFADE_MS // 2
+            following = beds[index + 1] if index + 1 < len(beds) else None
+            if following is not None:
+                duration: int | Literal["scene_end"] = round(
+                    following.start_ms - bed.start_ms + BED_CROSSFADE_MS
+                )
+            elif seg.scene_id == last_scene:
+                duration = "scene_end"
             else:
-                following = timeline.lines[scene.lines[segments[index + 1][0]].id].start_ms
-                duration = round(following - start + BED_CROSSFADE_MS)
+                duration = round(timeline.length_ms - bed.start_ms - offset + SCENE_END_RING_MS)
+            intensity = BED_INTENSITY + BED_INTENSITY_PER_ENERGY * max(0, seg.energy - 2)
             cue = Cue(
-                id=f"{scene.id}-bed{index + 1:02d}",
+                id=f"{seg.scene_id}-bed{number:02d}",
                 type=CueType.MUSIC_BED,
-                anchor=Anchor(line_id=line.id, offset_ms=offset),
+                anchor=Anchor(line_id=bed.line_id, offset_ms=offset),
                 duration_ms=duration,
-                intensity=TENSE_BED_INTENSITY if mood == "tense" else BED_INTENSITY,
-                mood=[mood],
-                request=LibraryRequest(query=match[0].entry.id),
+                intensity=round(min(1.0, intensity), 2),
+                mood=[seg.mood.value],
+                request=LibraryRequest(query=bed.pick.entry.id),
             )
-            draft.add(cue, "music_bed", f"{mood} bed ({match[0].why}); words: {evidence}")
-            if style.stingers and index and mood == "tense":
+            held = f"; timing: {'; '.join(bed.skipped)}" if bed.skipped else ""
+            draft.add(
+                cue,
+                "music_bed",
+                f"{seg.change.value}: {seg.tone} ({bed.pick.why}); words: {seg.evidence}{held}",
+            )
+            turned = seg.change in STING_CHANGES or seg.mood in STING_MOODS
+            if style.stingers and index and turned:
                 sting = Cue(
-                    id=f"{scene.id}-sting{index:02d}",
+                    id=f"{seg.scene_id}-sting{number:02d}",
                     type=CueType.STINGER,
-                    anchor=Anchor(line_id=line.id, offset_ms=-1200),
+                    anchor=Anchor(line_id=bed.line_id, offset_ms=-1200),
                     duration_ms=4000,
                     intensity=0.7,
                     mood=["tense"],
                     request=LibraryRequest(query="sting_suspense"),
                 )
-                draft.add(sting, "stinger", "the scene turns toward danger")
+                draft.add(sting, "stinger", f"the music turns ({seg.change.value}, {seg.mood})")
 
     # ---------------------------------------------------------------- ambience
 
@@ -350,46 +356,6 @@ def _sound_of(cue: Cue) -> str:
     return request.query if isinstance(request, LibraryRequest) else f"generated {request.prompt!r}"
 
 
-def mood_scores(text: str) -> dict[str, list[str]]:
-    """Find the mood words in ``text``, by mood."""
-    return {mood: [m.group(0).lower() for m in p.finditer(text)] for mood, p in MOODS.items()}
-
-
-def mood_segments(
-    lines: Sequence[ScriptLine], timeline: Timeline, *, seed: str = DEFAULT_MOOD
-) -> Iterator[tuple[int, str, str]]:
-    """Split ``lines`` where the smoothed mood changes for long enough.
-
-    Yields ``(first line index, mood, evidence words)`` per segment.
-    """
-    found = [mood_scores(line.text) for line in lines]
-    counts = [{mood: len(words) for mood, words in f.items()} for f in found]
-
-    def window(i: int) -> dict[str, int]:
-        lo, hi = max(0, i - MOOD_WINDOW), min(len(lines), i + MOOD_WINDOW + 1)
-        return {mood: sum(c[mood] for c in counts[lo:hi]) for mood in MOODS}
-
-    def evidence(lo: int, hi: int, mood: str) -> str:
-        words = [w for f in found[lo:hi] for w in f[mood]]
-        return ", ".join(dict.fromkeys(words)) or "none (default mood)"
-
-    opening = window(0)
-    best = max(opening, key=lambda m: opening[m])
-    current = best if opening[best] > opening.get(seed, 0) else seed
-    start = 0
-    end_ms = timeline.lines[lines[-1].id].end_ms
-    for i in range(1, len(lines)):
-        here = timeline.lines[lines[i].id].start_ms
-        if here - timeline.lines[lines[start].id].start_ms < MIN_BED_MS or end_ms - here < 15_000:
-            continue
-        scores = window(i)
-        rival = max(scores, key=lambda m: scores[m])
-        if rival != current and scores[rival] >= scores[current] + MOOD_MARGIN:
-            yield start, current, evidence(start, i, current)
-            start, current = i, rival
-    yield start, current, evidence(start, len(lines), current)
-
-
 def setting_segments(
     lines: Sequence[ScriptLine], timeline: Timeline
 ) -> Iterator[tuple[int, str, str]]:
@@ -426,14 +392,3 @@ def _spot_matches(line: ScriptLine) -> list[tuple[SpotRule, re.Match[str]]]:
         if match := rule.pattern.search(line.text):
             found.append((rule, match))
     return sorted(found, key=lambda pair: pair[1].start())
-
-
-def _seed_mood(scene: Scene, library: Library) -> str:
-    """Start from the scene's own mood tags (the LLM scriptwriter sets them) if one fits."""
-    for tag in scene.mood:
-        match = library.search(CueType.MUSIC_BED, moods=[tag], limit=1)
-        if match and match[0].score:
-            moods = [m for m in match[0].entry.moods if m in MOODS]
-            if moods:
-                return moods[0]
-    return DEFAULT_MOOD

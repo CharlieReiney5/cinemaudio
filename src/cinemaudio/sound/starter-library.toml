@@ -22,6 +22,8 @@ title = "Fireside, strings in D major"
 moods = ["warm", "calm", "friendly", "hopeful"]
 tags = ["strings", "pad", "celesta", "home"]
 loop = true
+energy = 2
+tempo = "slow"
 
 [[assets]]
 id = "bed_intrigue"
@@ -31,6 +33,8 @@ title = "Pizzicato in A minor"
 moods = ["intrigue", "curious", "mystery", "playful", "anticipation"]
 tags = ["pizzicato", "strings", "detective", "walking"]
 loop = true
+energy = 3
+tempo = "medium"
 
 [[assets]]
 id = "bed_tense"
@@ -40,6 +44,8 @@ title = "Drone, tremolo and heartbeat"
 moods = ["tense", "danger", "action", "suspense", "fear"]
 tags = ["drone", "tremolo", "heartbeat", "low"]
 loop = true
+energy = 4
+tempo = "medium"
 
 [[assets]]
 id = "bed_somber"
@@ -49,6 +55,8 @@ title = "Slow strings in D minor"
 moods = ["somber", "sad", "melancholy", "regret", "grave"]
 tags = ["strings", "pad", "minor", "slow"]
 loop = true
+energy = 2
+tempo = "slow"
 
 # ------------------------------------------------------------------ stingers
 

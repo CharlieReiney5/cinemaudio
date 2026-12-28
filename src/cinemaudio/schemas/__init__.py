@@ -9,6 +9,7 @@ from cinemaudio.schemas.cues import (
     GenerateRequest,
     LibraryRequest,
 )
+from cinemaudio.schemas.music import Change, Mood, MusicPlan, MusicSegment, Tempo
 from cinemaudio.schemas.script import (
     Chapter,
     Character,
@@ -23,6 +24,7 @@ from cinemaudio.schemas.script import (
 __all__ = [
     "Anchor",
     "Asset",
+    "Change",
     "Chapter",
     "Character",
     "Cue",
@@ -32,8 +34,12 @@ __all__ = [
     "LibraryRequest",
     "LineKind",
     "Mode",
+    "Mood",
+    "MusicPlan",
+    "MusicSegment",
     "Scene",
     "Script",
     "ScriptLine",
     "SourceSpan",
+    "Tempo",
 ]

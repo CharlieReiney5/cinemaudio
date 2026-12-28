@@ -1,0 +1,136 @@
+{
+  "$defs": {
+    "Change": {
+      "description": "Why the music may change where a segment starts.\n\n``start`` opens the program; ``scene_break`` is a new scene; ``reveal`` and\n``attack`` are sudden turns inside a scene; ``shift`` is a gradual one, honored\nonly when its ``confidence`` is high (see :data:`cinemaudio.sound.music.CONFIDENT_SHIFT`).",
+      "enum": [
+        "start",
+        "scene_break",
+        "reveal",
+        "attack",
+        "shift"
+      ],
+      "title": "Change",
+      "type": "string"
+    },
+    "Mood": {
+      "description": "The moods a music segment can ask for; every library bed names one or more.",
+      "enum": [
+        "calm",
+        "warm",
+        "playful",
+        "romantic",
+        "intrigue",
+        "tense",
+        "action",
+        "somber"
+      ],
+      "title": "Mood",
+      "type": "string"
+    },
+    "MusicSegment": {
+      "additionalProperties": false,
+      "description": "A stretch of the script with one musical tone, from ``line_id`` to the next segment.",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/Change"
+        },
+        "confidence": {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "energy": {
+          "description": "1 = barely moving, 5 = driving.",
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Energy",
+          "type": "integer"
+        },
+        "evidence": {
+          "default": "",
+          "description": "Why: words or a reason.",
+          "maxLength": 400,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "line_id": {
+          "description": "The first line of the segment.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Line Id",
+          "type": "string"
+        },
+        "mood": {
+          "$ref": "#/$defs/Mood"
+        },
+        "scene_id": {
+          "description": "Stable identifier: letters, digits, '_', '.', '-'.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Scene Id",
+          "type": "string"
+        },
+        "tempo": {
+          "$ref": "#/$defs/Tempo"
+        },
+        "tone": {
+          "description": "What it should feel like.",
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Tone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "scene_id",
+        "line_id",
+        "tone",
+        "mood",
+        "energy",
+        "tempo",
+        "change"
+      ],
+      "title": "MusicSegment",
+      "type": "object"
+    },
+    "Tempo": {
+      "description": "How fast the music should move.",
+      "enum": [
+        "slow",
+        "medium",
+        "fast"
+      ],
+      "title": "Tempo",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Every music segment for one script, in reading order.",
+  "properties": {
+    "schema_version": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "segments": {
+      "items": {
+        "$ref": "#/$defs/MusicSegment"
+      },
+      "title": "Segments",
+      "type": "array"
+    }
+  },
+  "title": "MusicPlan",
+  "type": "object"
+}

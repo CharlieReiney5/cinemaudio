@@ -21,7 +21,7 @@ from cinemaudio.ingest import SourceText
 from cinemaudio.mix import MixResult
 from cinemaudio.render import RenderedLine
 from cinemaudio.review import ReviewReport
-from cinemaudio.schemas import CueSheet, Mode, Script
+from cinemaudio.schemas import CueSheet, Mode, MusicPlan, Script
 
 
 class Stage(StrEnum):
@@ -30,6 +30,8 @@ class Stage(StrEnum):
     INGEST = "ingest"
     ADAPT_FICTION = "adapt_fiction"
     ADAPT_NONFICTION = "adapt_nonfiction"
+    SEGMENT_SCENES = "segment_scenes"
+    TONE = "tone"
     CAST = "cast"
     RENDER = "render"
     SCORE = "score"
@@ -47,6 +49,7 @@ class ProjectState(BaseModel):
     project_dir: Path = Field(description="Where outputs, caches and traces go.")
     source: SourceText | None = None
     script: Script | None = None
+    music_plan: MusicPlan | None = None
     casting: Casting | None = None
     cue_sheet: CueSheet | None = None
     renders: list[RenderedLine] = Field(default_factory=list)
