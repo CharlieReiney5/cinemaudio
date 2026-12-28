@@ -18,6 +18,7 @@ Example::
     [providers]
     script = "rules"    # or "anthropic:claude-sonnet-5-5", "ollama:llama3.1"
     scenes = "rules"    # where scenes start; or an LLM spec
+    tone = "rules"      # what each scene's music should feel like; or an LLM spec
     voice = "kokoro"    # or "fake" for a dry run
     director = "rules"  # the sound director; or an LLM spec
 
@@ -66,6 +67,11 @@ class ProjectSection(_Section):
 
     title: str = Field(min_length=1)
     mode: Mode = Mode.FICTION
+    synopsis: str = Field(
+        default="",
+        max_length=2000,
+        description="A few sentences about the book, given to LLM steps as context.",
+    )
 
 
 class SourceSection(_Section):
@@ -85,6 +91,7 @@ class ProvidersSection(_Section):
 
     script: str = "rules"
     scenes: str = Field(default="rules", description="Scene splitter: rules or an LLM spec.")
+    tone: str = Field(default="rules", description="Music plan writer: rules or an LLM spec.")
     voice: str = "kokoro"
     director: str = Field(default="rules", description="Sound director: rules or an LLM spec.")
     music: str = "library"
@@ -234,6 +241,7 @@ path = {source}
 [providers]
 script = "rules"     # rule-based speaker attribution; or "anthropic:claude-sonnet-5-5"
 scenes = "rules"     # scene breaks from markers, headings, time jumps; or an LLM spec
+tone = "rules"       # music plan from mood words; or an LLM spec like "kimi:<model>"
 voice = "kokoro"     # free local voices (uv sync --extra kokoro); or "fake" for a dry run
 director = "rules"   # sound director; or an LLM spec like "anthropic:claude-sonnet-5-5"
 sfx = "library"      # only cues that ask to generate use this; e.g. "elevenlabs"

@@ -26,7 +26,10 @@ from pydantic_core import to_json
 
 SERVICE = "cinemaudio"
 REDACTED = "[redacted]"
-KNOWN_PROVIDERS = ("anthropic", "openai", "elevenlabs")
+KNOWN_PROVIDERS = (
+    "anthropic", "openai", "elevenlabs", "kimi", "deepseek", "openrouter", "qwen",
+    "openai_compatible",
+)  # fmt: skip
 """Providers with planned paid adapters, always shown by ``cinemaudio keys list``."""
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")

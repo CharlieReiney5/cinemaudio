@@ -14,8 +14,9 @@ past them:
 * **No restarts:** when the next segment matches the bed already playing, the bed
   carries on (across a scene break too) instead of starting again.
 
-Matching is by mood first (the plan's mood, then :data:`MOOD_FALLBACKS`), then the
-closest energy, then tempo, so a richer library lands closer to the plan.
+Matching is by mood first (the plan's mood, then :data:`MOOD_FALLBACKS`; a bed whose
+first mood is the one asked for beats a bed that only lists it), then the closest
+energy, then tempo, so a richer library lands closer to the plan.
 """
 
 from collections.abc import Sequence
@@ -86,6 +87,7 @@ def pick_bed(library: Library, segment: MusicSegment) -> BedPick | None:
         best = min(
             hits,
             key=lambda e: (
+                bool(e.moods) and e.moods[0].lower() != mood.value,  # a bed *for* this mood
                 abs((e.energy or DEFAULT_ENERGY) - segment.energy),
                 e.tempo is not None and e.tempo is not segment.tempo,
             ),

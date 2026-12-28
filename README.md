@@ -33,7 +33,8 @@ it, and lines that were already spoken are reused from the cache. `--fresh` star
 ### Sound
 
 Each chapter is first cut into scenes (at `* * *` markers, section headings, and jumps in
-time or place), and each scene gets a music plan (`build/music-plan.json`): its tone, mood
+time or place), and each scene gets a music plan, matched against 16 beds (8 moods, each
+at a quieter and a livelier energy) (`build/music-plan.json`): its tone, mood
 and energy, and where the tone turns. A sound director then places cues on the script
 after the lines are spoken, so effects land on the words they belong to: a music bed that
 follows the plan, ambience for the setting, stingers at turns, and spot effects ("a sharp
@@ -80,6 +81,28 @@ uv run cinemaudio keys list            # shows where each key comes from, never 
 ```
 
 Environment variables (`ANTHROPIC_API_KEY` and so on) and a `.env` file still work and win.
+
+Low-cost hosts that speak the OpenAI chat API work through the `openai` extra. Name the
+host and a model, like `kimi:kimi-k3.1-pro`, `deepseek:deepseek-chat` or
+`openrouter:qwen/qwen3-max`, and save its key with `cinemaudio keys set kimi` (and so on).
+The named hosts only ever send their key to their own servers, so a project file you
+cloned can't redirect it. Qwen on Alibaba Model Studio needs your workspace's address (a
+DashScope or `<region>.maas.aliyuncs.com` host), and any other server goes through `openai_compatible`, which has a key
+of its own and takes any `https://` address (or `http://localhost`):
+
+```toml
+[providers]
+tone = "qwen:qwen-plus"
+
+[settings.qwen]
+base_url = "https://<your-workspace>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+```
+
+Every LLM step is opt-in and has a free rules version: `script` (who speaks), `scenes`
+(where scenes start), `tone` (what each scene's music should feel like) and `director`
+(the cues). The tone step reads the book one chapter at a time in one conversation, so
+earlier chapters are context and each call reuses the last one's prompt at the host's
+cheaper cached rate. A `synopsis` under `[project]` gives it the book's outline.
 
 ## Docs
 

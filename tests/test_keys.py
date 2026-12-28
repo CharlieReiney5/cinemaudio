@@ -133,7 +133,10 @@ def test_bad_names_and_empty_keys(keys: KeyStore) -> None:
 def test_providers_lists_known_and_saved(keys: KeyStore) -> None:
     keys.keyring = None
     keys.set("custom-tts", "k")
-    assert keys.providers() == ["anthropic", "custom-tts", "elevenlabs", "openai"]
+    assert keys.providers() == [
+        "anthropic", "custom-tts", "deepseek", "elevenlabs", "kimi", "openai",
+        "openai_compatible", "openrouter", "qwen",
+    ]  # fmt: skip
 
 
 def test_repr_never_shows_environment_keys(tmp_path: Path) -> None:
