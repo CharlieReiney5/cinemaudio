@@ -15,7 +15,8 @@ from cinemaudio.fiction.segment import segment_chapter
 from cinemaudio.ingest import build_chapter
 from cinemaudio.keys import KeyStore
 from cinemaudio.pipeline.context import RunContext
-from cinemaudio.schemas import Change, Mode, Mood, Script
+from cinemaudio.pipeline.run import run_project
+from cinemaudio.schemas import Change, CueType, Mode, Mood, Script
 from cinemaudio.sound import tone_agent
 from cinemaudio.sound.tone import RulesToner
 from cinemaudio.sound.tone_agent import ToneAgent, describe_chapter
@@ -257,3 +258,30 @@ def test_a_fallback_chapter_is_cached_and_cached_chapters_keep_their_trace(
         (s.tool, s.result) for s in before.trace.steps
     ]
     assert any(s.tool == "submit_decision" for s in after.trace.steps)
+
+
+@pytest.mark.usefixtures("needs_ffmpeg")
+def test_the_whole_pipeline_scores_a_fallback_plan(project: Project, keys: KeyStore) -> None:
+    # Both answers skip the first scene's opening, so the chapter falls back to the rules.
+    bad = {"segments": [entry("ch01-l0002", "warm", "shift")], "summary": ""}
+    model = ScriptedChatModel(replies=[tool_call("submit_decision", **bad) for _ in range(2)])
+    toner = ToneAgent(
+        lambda: model, "scripted", title="A Scandal", cache=ContentCache(project.cache_dir)
+    )
+    progress: list[str] = []
+    ctx = RunContext(project, keys=keys, toner_override=toner, report=progress.append)
+    state = run_project(ctx).state
+
+    assert len(model.calls) == 2
+    assert any(p.startswith("tone: ch01: used the keyword rules") for p in progress)
+    assert state.script is not None
+    assert state.music_plan is not None
+    assert state.music_plan == RulesToner().tone(state.script).plan
+    assert state.cue_sheet is not None
+    assert any(c.type is CueType.MUSIC_BED for c in state.cue_sheet.cues)
+    assert state.review is not None
+    assert state.review.passed
+
+    again = ScriptedChatModel(replies=[])  # a rerun reuses the plan and pays for nothing
+    toner.model = lambda: again
+    assert run_project(RunContext(project, keys=keys, toner_override=toner)).state == state

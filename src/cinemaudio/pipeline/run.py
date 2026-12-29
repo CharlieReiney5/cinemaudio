@@ -3,8 +3,8 @@
 LangGraph saves the state to SQLite after every stage. A run that fails leaves its
 thread with stages still to go, so the next ``cinemaudio run`` resumes that thread
 from the failed stage instead of starting over. A finished thread, a changed config
-or file it names (source text, cue sheet, sound libraries), or ``fresh=True`` starts
-a new one. Expensive work (the script, each
+or file it names (source text, cue sheet, sound libraries and the audio files they
+list), or ``fresh=True`` starts a new one. Expensive work (the script, each
 spoken line, the mix) is also content-cached, so even a fresh run only redoes what
 changed.
 """
@@ -30,6 +30,7 @@ from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.graph import compile_pipeline
 from cinemaudio.pipeline.stages import build_stages
 from cinemaudio.pipeline.state import ProjectState
+from cinemaudio.sound.library import LibraryError
 
 CHECKPOINTS = "checkpoints.sqlite"
 POINTER = "run.json"
@@ -119,8 +120,11 @@ def _run_key(ctx: RunContext) -> str:
     files must not be resumed: its script or cue sheet would be stale. That covers
     every file the config names, not just the source: after a mix fails on a sound
     from a hand-edited cue sheet or a user library, fixing that file has to take
-    effect on the next run. The style counts too, because ``run --sound`` overrides
-    the config without changing it.
+    effect on the next run, even a recording replaced under the same name. That audio
+    is stamped (size and modification time) rather than hashed, so a big library
+    doesn't slow every start; the score stage copies a sound again on the same stamp,
+    so the two agree. The style counts too, because ``run --sound`` overrides the
+    config without changing it.
     """
     project = ctx.project
     sound = project.config.sound
@@ -129,7 +133,11 @@ def _run_key(ctx: RunContext) -> str:
         *(project.root / path for path in sound.libraries),
         *([project.root / sound.cues] if sound.cues is not None else []),
     ]
-    return content_key(project.config, [_digest(path) for path in named], ctx.style.name)
+    try:  # the audio a user library points at: a recording fixed in place counts too
+        sounds = ctx.library.file_stamps()
+    except LibraryError:  # the score stage reports the broken manifest
+        sounds = []
+    return content_key(project.config, [_digest(path) for path in named], sounds, ctx.style.name)
 
 
 def _digest(path: Path) -> str | None:

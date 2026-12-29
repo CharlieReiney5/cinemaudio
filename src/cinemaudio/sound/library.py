@@ -132,6 +132,22 @@ class Library:
         """Identity of every entry; part of the score cache key."""
         return content_key(synth.SYNTH_VERSION, [e for e, _, _ in self._entries.values()])
 
+    def file_stamps(self) -> list[tuple[str, tuple[int, int] | None]]:
+        """Size and modification time of every audio file the manifests point at.
+
+        The same stamp :meth:`asset` copies by, so a run key built from these changes
+        whenever a sound would be copied again (``None`` for a file that's missing).
+        """
+        stamps: list[tuple[str, tuple[int, int] | None]] = []
+        for entry, _, base in self._entries.values():
+            if entry.file is not None:
+                path = (base / entry.file).resolve()
+                try:
+                    stamps.append((path.as_posix(), _file_stamp(path)))
+                except OSError:
+                    stamps.append((path.as_posix(), None))
+        return stamps
+
     def entries(self, type: CueType | None = None) -> list[LibraryEntry]:
         """Every entry, optionally of one type, in manifest order."""
         return [e for e, _, _ in self._entries.values() if type is None or e.type is type]

@@ -141,8 +141,24 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
         )
         return {"script": split, "completed": [Stage.SEGMENT_SCENES]}
 
+    def _no_music_plan_needed() -> str | None:
+        """Say why the score won't read a music plan this run, or ``None`` if it will."""
+        if config.sound.cues is not None:
+            return "your cue sheet sets the music"
+        if not ctx.style.beds:
+            return f"the {ctx.style.name.value} style has no music beds"
+        return None
+
     def tone(state: ProjectState) -> StateUpdate:
-        """Write the music plan: what each scene, and each turn inside one, should sound like."""
+        """Write the music plan: what each scene, and each turn inside one, should sound like.
+
+        Skipped when nothing would read the plan (a hand-edited cue sheet, or a style
+        with no music beds), so ``run --sound off`` never needs, or pays for, an LLM toner.
+        """
+        if skip := _no_music_plan_needed():
+            (build / "music-plan.json").unlink(missing_ok=True)  # not left from an older run
+            ctx.report(f"tone: skipped, {skip}")
+            return {"music_plan": None, "completed": [Stage.TONE]}
         script = _need(state.script, "script")
         toner = ctx.toner
         key = content_key(TONE_VERSION, script, toner.fingerprint())
@@ -186,7 +202,7 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             ctx.report(f"score: using your cue sheet {config.sound.cues}")
         else:
             director = ctx.director
-            plan = _need(state.music_plan, "music plan")
+            plan = _need(state.music_plan, "music plan") if style.beds else None
             key = content_key(
                 SCORE_VERSION,
                 script,
