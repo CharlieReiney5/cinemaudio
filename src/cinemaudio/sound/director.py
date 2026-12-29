@@ -41,7 +41,7 @@ from cinemaudio.schemas import (
     ScriptLine,
 )
 from cinemaudio.sound.library import Library
-from cinemaudio.sound.music import plan_beds
+from cinemaudio.sound.music import bed_problems, plan_beds
 from cinemaudio.sound.style import Style
 from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Timeline
 from cinemaudio.sound.tone import RulesToner
@@ -113,10 +113,12 @@ SPOT_RULES: tuple[SpotRule, ...] = (
 
 @dataclass
 class ScoreResult:
-    """A cue sheet (requests only; assets are resolved later) and why."""
+    """A cue sheet (requests only; assets are resolved later), why, and any notes."""
 
     cue_sheet: CueSheet
     trace: DecisionTrace
+    notes: list[str] = field(default_factory=list)
+    """Things a person should know, such as a scene that fell back to the rules."""
 
 
 class SoundDirector(Protocol):
@@ -242,7 +244,7 @@ class RulesDirector:
             turned = seg.change in STING_CHANGES or seg.mood in STING_MOODS
             if style.stingers and index and turned:
                 sting = Cue(
-                    id=f"{seg.scene_id}-sting{number:02d}",
+                    id=paired_sting_id(cue.id),
                     type=CueType.STINGER,
                     anchor=Anchor(line_id=bed.line_id, offset_ms=-1200),
                     duration_ms=4000,
@@ -324,6 +326,46 @@ class RulesDirector:
 
 
 # ------------------------------------------------------------------ analysis
+
+
+def paired_sting_id(bed_id: str) -> str:
+    """Return the id of the stinger the rules put on the music change starting ``bed_id``."""
+    head, _, number = bed_id.rpartition("-bed")
+    return f"{head}-sting{number}"
+
+
+def cross_scene_problems(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Rules that hold across scene breaks, as messages; empty means ``cues`` pass.
+
+    The same spot effect never repeats within :data:`SFX_REPEAT_GAP_MS`, and the beds
+    keep the timing rules of :func:`~cinemaudio.sound.music.bed_problems`. Both
+    directors' output passes, and so must every scene the agent decides.
+    """
+    beds = [
+        (c.id, span.start_ms, span.end_ms)
+        for c in cues
+        if c.type is CueType.MUSIC_BED
+        for span in [timeline.cue_span(c)]
+    ]
+    return repeated_effects(cues, timeline) + bed_problems(beds, timeline.length_ms)
+
+
+def fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> list[str]:
+    """Shorten every bed still playing when ``new`` starts, so it crossfades into ``new``.
+
+    Edits ``cues`` in place and returns the ids of the beds it cut short.
+    """
+    begins = timeline.cue_span(new).start_ms
+    faded = []
+    for cue_id, cue in list(cues.items()):
+        if cue.type is not CueType.MUSIC_BED or cue_id == new.id:
+            continue
+        span = timeline.cue_span(cue)
+        if span.start_ms < begins and span.end_ms > begins + BED_CROSSFADE_MS:
+            length = round(begins + BED_CROSSFADE_MS - span.start_ms)
+            cues[cue_id] = cue.model_copy(update={"duration_ms": length})
+            faded.append(cue_id)
+    return faded
 
 
 def repeated_effects(cues: Sequence[Cue], timeline: Timeline) -> list[str]:

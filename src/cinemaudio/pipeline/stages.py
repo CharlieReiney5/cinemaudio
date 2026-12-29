@@ -203,6 +203,8 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
                     script, [r.duration_ms for r in state.renders], gaps, LEAD_IN_MS
                 )
                 result = director.score(script, timeline, ctx.library, style, plan)
+                for note in result.notes:
+                    ctx.report(f"score: {note}")
                 cue_sheet = result.cue_sheet
                 cue_sheet.check_anchors(script)
                 ctx.cache.save_model("score", key, cue_sheet)
