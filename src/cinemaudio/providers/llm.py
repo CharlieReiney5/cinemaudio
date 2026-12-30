@@ -23,6 +23,11 @@ the project, and a cloned one must not be able to send your stored Kimi key to s
 other server. Anything else goes through ``openai_compatible``, whose key is its own
 entry. Each keeps its own key (``cinemaudio keys set kimi``). Model names change often on
 these hosts, so their specs must name one: there is no default to go stale.
+
+The OpenAI client also reads ``OPENAI_ORG_ID`` (or ``OPENAI_ORGANIZATION``) and
+``OPENAI_PROJECT_ID`` from the environment and sends them as headers with every
+request. Those name your OpenAI account, so they go only to OpenAI itself: a model on
+any other host is built without them.
 """
 
 import ipaddress
@@ -132,7 +137,26 @@ class LangChainScriptLLM:
             raise ProviderError(
                 f"The {self.name} script provider needs its extra: `uv sync --extra {self.client}`."
             ) from exc
+        if self.client == "openai" and self.name != "openai":
+            _forget_openai_account(model)
         return model
+
+
+def _forget_openai_account(model: object) -> None:
+    """Stop ``model`` sending your OpenAI organization and project ids to another host.
+
+    ``ChatOpenAI`` builds its OpenAI clients as it is made, and each client fills in
+    the ids from ``OPENAI_ORG_ID`` and ``OPENAI_PROJECT_ID`` unless given them. The
+    ``OpenAI-Organization`` and ``OpenAI-Project`` headers are worked out from these
+    attributes on every request, so clearing them here is enough.
+    """
+    if hasattr(model, "openai_organization"):
+        model.openai_organization = None
+    for name in ("root_client", "root_async_client"):
+        client = getattr(model, name, None)
+        if client is not None:
+            client.organization = None
+            client.project = None
 
 
 def _factory(provider: str) -> None:

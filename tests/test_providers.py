@@ -223,6 +223,42 @@ def test_a_host_address_can_be_set(
     assert fake_init["api_key"] == "sk-qwen"
 
 
+def _openai_account_headers(model: Any) -> dict[str, list[str]]:
+    """The OpenAI account headers each of the model's clients would send."""
+    names = ("OpenAI-Organization", "OpenAI-Project")
+    out = {}
+    for attr in ("root_client", "root_async_client"):
+        headers = getattr(model, attr).default_headers
+        out[attr] = [name for name in names if isinstance(headers.get(name), str)]
+    return out
+
+
+@pytest.fixture
+def openai_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("langchain_openai")
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-mine")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-mine")
+
+
+@pytest.mark.usefixtures("openai_account")
+@pytest.mark.parametrize("spec", ["kimi:kimi-k3.1-pro", "deepseek:deepseek-chat"])
+def test_other_hosts_never_get_your_openai_account(
+    keys: KeyStore, tmp_path: Path, spec: str
+) -> None:
+    keys.set(spec.partition(":")[0], "sk-host")
+    model = SCRIPT_LLMS.create(spec, context(keys, tmp_path)).chat_model()
+    assert model.openai_organization is None  # type: ignore[attr-defined]
+    assert _openai_account_headers(model) == {"root_client": [], "root_async_client": []}
+
+
+@pytest.mark.usefixtures("openai_account")
+def test_openai_itself_still_gets_your_account(keys: KeyStore, tmp_path: Path) -> None:
+    keys.set("openai", "sk-openai")
+    model = SCRIPT_LLMS.create("openai:gpt-4.1-mini", context(keys, tmp_path)).chat_model()
+    both = ["OpenAI-Organization", "OpenAI-Project"]
+    assert _openai_account_headers(model) == {"root_client": both, "root_async_client": both}
+
+
 @pytest.mark.parametrize(
     ("spec", "error"),
     [

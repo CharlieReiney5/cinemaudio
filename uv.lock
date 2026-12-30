@@ -355,6 +355,7 @@ openai = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "langchain-openai" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -379,6 +380,7 @@ provides-extras = ["kokoro", "anthropic", "openai", "ollama"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "langchain-openai", specifier = ">=1.0" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=6.0" },
