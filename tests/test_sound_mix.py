@@ -29,6 +29,7 @@ from cinemaudio.sound.assets import LOOP_CLIP_MS, ONE_SHOT_CLIP_MS, resolve_asse
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.mixer import (
     LEVELS,
+    PROGRAM_EDGE_MS,
     Placement,
     active_rms,
     cue_gain_db,
@@ -183,6 +184,46 @@ def test_mix_to_files_writes_stems(tmp_path: Path) -> None:
     assert np.abs(decode(out.stems["effects"])).max() > 0
     with pytest.raises(AudioError, match="has no asset"):
         mix_to_files(dialogue, CueSheet(cues=[knock_cue()]), timeline, root, root / "b", 0.0)
+
+
+def test_a_mistaken_cue_cant_stretch_the_program(tmp_path: Path) -> None:
+    root = tmp_path
+    dialogue = root / "dialogue.wav"
+    synth.write_wav(dialogue, speech_like([Span(500, 3000)], 4000))
+    library = Library()
+    fire = library.asset(library.get("amb_fireplace"), root, root / "cache")
+    knock = library.asset(library.get("sfx_door_knock"), root, root / "cache")
+    timeline = Timeline(
+        lines={"L1": Span(500, 3000)},
+        scenes={"s1": Span(500, 4000)},
+        line_scene={"L1": "s1"},
+        length_ms=4000,
+    )
+
+    def fireplace(cue_id: str, offset_ms: int, duration_ms: int) -> Cue:
+        return Cue(
+            id=cue_id,
+            type=CueType.AMBIENCE,
+            anchor=Anchor(line_id="L1", offset_ms=offset_ms),
+            duration_ms=duration_ms,
+            intensity=0.6,
+            request=LibraryRequest(query="amb_fireplace"),
+            asset=fire,
+        )
+
+    ten_minutes = fireplace("late", 0, 600_000)  # a ten-minute bed on a four-second story
+    two_minutes_early = fireplace("early", -120_000, 121_000)  # seconds taken as minutes
+    long_gone = knock_cue(asset=knock).model_copy(
+        update={"id": "gone", "anchor": Anchor(line_id="L1", offset_ms=-60_000)}
+    )
+    cues = CueSheet(cues=[ten_minutes, two_minutes_early, long_gone])
+    out = mix_to_files(dialogue, cues, timeline, root, root / "build", 0.0)
+    edge = PROGRAM_EDGE_MS
+    assert out.duration_ms == edge + 4000 + edge  # not two minutes before, nor ten after
+    effects = decode(out.stems["effects"])
+    assert np.abs(effects[: at(1000)]).max() > 0  # the early fire still leads in
+    assert np.abs(effects[-at(1000) :]).max() > 0  # and the late one rings out to the edge
+    assert not decode(out.stems["dialogue"])[: at(edge)].any()
 
 
 # ------------------------------------------------------------------ assets

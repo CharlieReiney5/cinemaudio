@@ -19,6 +19,13 @@ library file lands in the same place:
 
 The mixer reports how far the background (beds and ambience) sits under the
 speech, which the review checks (SND-4: dialogue stays clear).
+
+A cue may start a little before the first line or ring on past the last one, and the
+program grows to fit it, but never by more than :data:`PROGRAM_EDGE_MS` at either end.
+A cue sheet is hand-editable and the sound director agent picks its own offsets and
+lengths, so one mistaken number (a ten-minute ambience on a three-minute story, an
+offset in the wrong unit) is cut off there instead of adding minutes of sound, or
+gigabytes of samples, around the story.
 """
 
 import math
@@ -34,11 +41,14 @@ from numpy.typing import NDArray
 from cinemaudio.audio import AudioError, ffmpeg
 from cinemaudio.schemas import CueSheet, CueType
 from cinemaudio.sound.synth import RATE, write_wav
-from cinemaudio.sound.timeline import Span, Timeline
+from cinemaudio.sound.timeline import SPOT_EFFECT_MAX_MS, Span, Timeline
 
 type Samples = NDArray[np.float32]
 
-MIXER_VERSION = "2"
+MIXER_VERSION = "3"
+PROGRAM_EDGE_MS = SPOT_EFFECT_MAX_MS
+"""How far a cue may play before the first line, or past the end of the last line's
+pause: room for a lead-in, and for the longest one-shot placed on the last word."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +277,13 @@ def _read_wav_float(path: Path, rate: int) -> Samples | None:
     return samples
 
 
+def _within_program(span: Span, timeline: Timeline) -> Span | None:
+    """Cut ``span`` to :data:`PROGRAM_EDGE_MS` around the program; ``None`` if nothing is left."""
+    start = max(span.start_ms, -PROGRAM_EDGE_MS)
+    end = min(span.end_ms, timeline.length_ms + PROGRAM_EDGE_MS)
+    return Span(start, end) if end > start else None
+
+
 @dataclass(frozen=True, slots=True)
 class ScoredMix:
     """Files written by :func:`mix_to_files`, and the measured balance."""
@@ -291,7 +308,9 @@ def mix_to_files(
         if cue.asset is None:
             raise AudioError(f"cue {cue.id} has no asset; resolve the cue sheet first")
         audio = decode(root / cue.asset.path)
-        span = timeline.cue_span(cue, asset_ms=len(audio) * 1000 / RATE)
+        span = _within_program(timeline.cue_span(cue, asset_ms=len(audio) * 1000 / RATE), timeline)
+        if span is None:
+            continue
         gain = cue_gain_db(cue.type, cue.intensity, style_level_db)
         placements.append(Placement(cue.id, cue.type, span, audio, gain))
     layers = render_layers(decode(dialogue_stem), placements, timeline.speech())
