@@ -169,6 +169,27 @@ def test_sound_style_changes_remix_without_rerendering(project: Project, keys: K
     assert "dialogue clarity" not in {check.name for check in plain.review.checks}
 
 
+def test_no_music_plan_is_written_when_nothing_reads_it(project: Project, keys: KeyStore) -> None:
+    # A paid tone agent with no key: any call to it would raise MissingKeyError.
+    providers = project.config.providers.model_copy(update={"tone": "kimi:kimi-k3.1-pro"})
+    paid = replace(project, config=project.config.model_copy(update={"providers": providers}))
+    progress: list[str] = []
+    off = context(paid, keys, style_override=StyleName.OFF, report=progress.append)
+    state = run_project(off).state
+    assert "tone: skipped, the off style has no music beds" in progress
+    assert state.music_plan is None
+    assert state.completed == ALL_STAGES
+    assert not (project.build_dir / "music-plan.json").exists()
+
+    (project.root / "my-cues.json").write_text(json.dumps({"cues": []}))
+    sound = paid.config.sound.model_copy(update={"cues": Path("my-cues.json")})
+    edited = replace(paid, config=paid.config.model_copy(update={"sound": sound}))
+    progress.clear()
+    state = run_project(context(edited, keys, report=progress.append)).state
+    assert "tone: skipped, your cue sheet sets the music" in progress
+    assert state.review is not None
+
+
 def test_a_hand_edited_cue_sheet_wins(project: Project, keys: KeyStore) -> None:
     first_line = "ch01-l0001"
     sheet = {

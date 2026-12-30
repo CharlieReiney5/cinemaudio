@@ -145,3 +145,39 @@ file = "{file}"
 
     assert not outcome.resumed
     assert outcome.state.review is not None
+
+
+def test_a_library_recording_fixed_in_place_is_read_again(
+    project_dir: Path, keys: KeyStore
+) -> None:
+    mine = project_dir / "my-sounds"
+    mine.mkdir()
+    recording = mine / "rain.wav"
+    recording.write_bytes(b"not audio")
+    (mine / "library.toml").write_text(
+        """\
+[library]
+name = "My sounds"
+license = "CC0-1.0"
+
+[[assets]]
+id = "my_rain"
+type = "ambience"
+title = "My rain"
+file = "rain.wav"
+""",
+        encoding="utf-8",
+    )
+    cues = project_dir / "cues.json"
+    sheet = {"cues": [_rain_cue(request={"kind": "library", "query": "my_rain"})]}
+    cues.write_text(json.dumps(sheet), encoding="utf-8")
+    project = _use_files(project_dir, 'libraries = ["my-sounds/library.toml"]\ncues = "cues.json"')
+    with pytest.raises(AudioError, match="can't decode"):
+        run_project(RunContext(project, keys=keys))
+
+    # The user replaces the recording under the same name; manifest and config are as before.
+    write_wav(recording, render_recipe("amb_rain"))
+    outcome = run_project(RunContext(project, keys=keys))
+
+    assert not outcome.resumed  # resuming would mix the broken copy from the cache again
+    assert outcome.state.review is not None
