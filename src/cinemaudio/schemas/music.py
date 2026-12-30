@@ -13,7 +13,9 @@ says *what it should sound like*, not which file to play:
 The score stage then matches each segment to a bed and decides which changes it
 can honor under the hard timing rules (:mod:`cinemaudio.sound.music`). Keeping the
 plan separate means the free keyword rules and an LLM write the same format, and a
-person can read or hand-edit ``music-plan.json`` between the two steps.
+person can read ``build/music-plan.json`` to see what the score was asked for. It is
+written for reading only: the next run plans again, so to set the music by hand, use
+a cue sheet (``[sound] cues``).
 """
 
 from enum import StrEnum
