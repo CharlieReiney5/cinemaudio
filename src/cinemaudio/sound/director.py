@@ -62,6 +62,8 @@ SFX_MIN_GAP_MS = 2_000
 """Two effects closer than this blur into each other."""
 SFX_WINDOW_MS = 60_000
 """The style's effects-per-minute budget is counted over any window this long."""
+SCENE_LEAD_MS = 5_000
+"""How far before its scene's first line a cue may start, to lead into the scene."""
 
 
 def _words(*stems: str) -> re.Pattern[str]:
@@ -151,15 +153,7 @@ class _Draft:
 
     def add(self, cue: Cue, rule: str, reason: str) -> None:
         self.cues.append(cue)
-        self.trace.steps.append(
-            TraceStep(
-                step=len(self.trace.steps) + 1,
-                tool=f"rule:{rule}",
-                args=cue.model_dump(mode="json", exclude_none=True),
-                result=cue.id,
-                reason=reason,
-            )
-        )
+        self.trace.steps.append(rule_step(len(self.trace.steps) + 1, cue, rule, reason))
 
 
 class RulesDirector:
@@ -325,6 +319,24 @@ class RulesDirector:
         draft.add(cue, "stinger", "close the excerpt")
 
 
+def rule_step(step: int, cue: Cue, rule: str, reason: str) -> TraceStep:
+    """Record why the rules placed ``cue``; :func:`rule_steps` finds it again by its id."""
+    return TraceStep(
+        step=step,
+        tool=f"rule:{rule}",
+        args=cue.model_dump(mode="json", exclude_none=True),
+        result=cue.id,
+        reason=reason,
+    )
+
+
+def rule_steps(trace: DecisionTrace) -> dict[str, TraceStep]:
+    """Map each cue the rules placed to its trace step, by the cue's own id."""
+    return {
+        str(s.args["id"]): s for s in trace.steps if s.tool.startswith("rule:") and "id" in s.args
+    }
+
+
 # ------------------------------------------------------------------ analysis
 
 
@@ -347,7 +359,38 @@ def cross_scene_problems(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
         if c.type is CueType.MUSIC_BED
         for span in [timeline.cue_span(c)]
     ]
-    return repeated_effects(cues, timeline) + bed_problems(beds, timeline.length_ms)
+    return (
+        out_of_scene(cues, timeline)
+        + repeated_effects(cues, timeline)
+        + bed_problems(beds, timeline.length_ms)
+    )
+
+
+def out_of_scene(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Cues that start outside their own scene, or ambience that runs past its end.
+
+    A cue belongs to the scene of the line it is anchored to. It may start up to
+    :data:`SCENE_LEAD_MS` early, to lead in. Ambience is the scene's room, so it ends
+    with the scene (``scene_end``) at the latest. Music beds may play on into later
+    scenes; the bed timing rules check them there. One-shots are 10 s at most.
+    """
+    problems = []
+    for cue in cues:
+        scene = timeline.scenes[timeline.line_scene[cue.anchor.line_id]]
+        span = timeline.cue_span(cue)
+        if not scene.start_ms - SCENE_LEAD_MS <= span.start_ms <= scene.end_ms:
+            where = (span.start_ms - scene.start_ms) / 1000
+            problems.append(
+                f"{cue.id} starts {where:.0f} s from the start of its scene, outside it; "
+                f"anchor it to a line nearer where it plays"
+            )
+        elif cue.type is CueType.AMBIENCE and span.end_ms > scene.end_ms + SCENE_END_RING_MS:
+            over = (span.end_ms - scene.end_ms) / 1000
+            problems.append(
+                f"{cue.id} ambience runs {over:.0f} s past the end of its scene; "
+                "use until_scene_end or a shorter duration"
+            )
+    return problems
 
 
 def fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> list[str]:

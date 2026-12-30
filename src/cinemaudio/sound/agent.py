@@ -55,17 +55,25 @@ from cinemaudio.schemas import (
 from cinemaudio.schemas._base import StrictModel, Tag
 from cinemaudio.sound.assets import generator_kind
 from cinemaudio.sound.director import (
+    SCENE_LEAD_MS,
     SFX_REPEAT_GAP_MS,
     RulesDirector,
     ScoreResult,
     cross_scene_problems,
     fade_out_under,
+    rule_steps,
 )
 from cinemaudio.sound.fallback import fit_rules_scene
 from cinemaudio.sound.library import Library, LibraryError
 from cinemaudio.sound.music import MAX_BED_OVERLAP_MS, MIN_BED_MS, MIN_CHANGE_GAP_MS
 from cinemaudio.sound.style import Style
-from cinemaudio.sound.timeline import ONE_SHOTS, SPOT_EFFECT_MAX_MS, SPOT_EFFECT_MS, Timeline
+from cinemaudio.sound.timeline import (
+    ONE_SHOTS,
+    SCENE_END_RING_MS,
+    SPOT_EFFECT_MAX_MS,
+    SPOT_EFFECT_MS,
+    Timeline,
+)
 
 INSTRUCTIONS = f"""\
 You are the sound director for a full-cast audio drama. For one scene, decide the
@@ -82,15 +90,15 @@ on from an earlier scene (marked `from_earlier_scene`); you can't remove it, but
 change the music, place a new bed and the one playing fades out under it. Every
 bed plays at least {MIN_BED_MS // 1000} seconds, the music changes at most once every
 {MIN_CHANGE_GAP_MS // 1000} seconds, and two beds never play at once; your decision is
-checked against all three. Ambience usually runs to the end of the scene
-(`until_scene_end`). The library is small, so never use the same spot effect twice
-within 90 seconds. Spot effects and stingers
+checked against all three. Every cue starts within its scene. Ambience usually runs
+to the end of the scene (`until_scene_end`) and never past it. The library is small,
+so never use the same spot effect twice within 90 seconds. Spot effects and stingers
 play once and last 10 seconds at most. A `prompt` generates a new sound and costs the
 user money: prefer a library `sound`, and generate at most 3 per scene.
 Then submit a one-sentence summary of your sound design for the scene.
 """
 
-VERSION = "6"
+VERSION = "7"
 MAX_GENERATED_PER_SCENE = 3
 """Generated sounds cost money, so the agent may ask for only a few per scene."""
 SCENE_CACHE = "score-scene"
@@ -174,7 +182,7 @@ class SoundDirectorAgent:
         drafted: dict[str, list[Cue]] = {}
         for cue in draft.cue_sheet.cues:
             drafted.setdefault(timeline.line_scene[cue.anchor.line_id], []).append(cue)
-        why = {step.result: step for step in draft.trace.steps}
+        why = rule_steps(draft.trace)
         instructions = self.instructions(library)
         model: BaseChatModel | None = None  # built on the first scene that isn't cached
         decided: dict[str, Cue] = {}  # every cue so far; a later scene may replace one
@@ -407,6 +415,20 @@ class SoundDirectorAgent:
                 length = SPOT_EFFECT_MS
             else:
                 raise ToolException("give `duration_ms` or set `until_scene_end`")
+            begins = timeline.lines[line_id].start_ms + offset_ms - span.start_ms
+            if not -SCENE_LEAD_MS <= begins <= span.duration_ms:
+                raise ToolException(
+                    f"that starts {begins / 1000:.0f} s from the scene's start, outside the "
+                    f"scene; start it within the scene (at most {SCENE_LEAD_MS // 1000} s early)"
+                )
+            if (
+                type is CueType.AMBIENCE
+                and isinstance(length, int)
+                and begins + length > span.duration_ms + SCENE_END_RING_MS
+            ):
+                raise ToolException(
+                    "ambience ends with its scene: set `until_scene_end` or a shorter `duration_ms`"
+                )
             cue_id = f"{scene.id}-ai{next(counter):02d}"
             try:
                 cue = Cue(

@@ -28,10 +28,15 @@ class DecisionTrace(BaseModel):
 
     @classmethod
     def merged(cls, agent: str, traces: "Iterable[DecisionTrace]") -> "DecisionTrace":
-        """Join several runs' traces into one, numbering their steps in order."""
+        """Join several runs' traces into one, numbering their steps in order.
+
+        Step numbers are model turns, so one turn can hold several calls and a turn
+        with no call leaves a gap. Each run's turns continue after the last turn so
+        far (not after the count of calls), so no two runs share a number.
+        """
         out = cls(agent=agent)
         for trace in traces:
-            offset = len(out.steps)
+            offset = max((s.step for s in out.steps), default=0)
             out.steps += [s.model_copy(update={"step": s.step + offset}) for s in trace.steps]
         return out
 

@@ -372,8 +372,8 @@ def test_agent_that_gives_up_leaves_the_rules_draft(baker_street: Script) -> Non
     assert "made no decision within 3 steps" in result.notes[0]
     first = result.trace.steps[0]
     assert (first.tool, first.error) == ("rule:fallback", True)
-    assert {s.tool for s in result.trace.steps[1:]} <= {"rule:music_bed", "rule:ambience",
-                                                         "rule:sfx", "rule:stinger"}  # fmt: skip
+    explained = [s.result for s in result.trace.steps[1:]]
+    assert explained == [c.id for c in rules.cue_sheet.cues]  # every kept cue keeps its reason
 
 
 def test_agent_can_ask_for_a_generated_sound(baker_street: Script) -> None:

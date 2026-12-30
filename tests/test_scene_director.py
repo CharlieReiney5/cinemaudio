@@ -250,3 +250,94 @@ def test_fit_never_breaks_the_cross_scene_rules() -> None:
             fit = fit_rules_scene(own, list(decided.values()), timeline)
             decided |= {c.id: c for c in fit.cues}
             assert cross_scene_problems(list(decided.values()), timeline) == []
+
+
+# ------------------------------------------------------------------ scene bounds
+
+
+@pytest.mark.parametrize("style", list(StyleName))
+def test_the_rules_score_keeps_every_cross_scene_rule(style: StyleName) -> None:
+    script = script_of([CALM] * 12, [KNOCK, *[DANGER] * 11], [CALM] * 12)
+    timeline = timeline_for(script)
+    cues = RulesDirector().score(script, timeline, Library(), STYLES[style]).cue_sheet.cues
+    assert cross_scene_problems(cues, timeline) == []
+
+
+def test_agent_cues_stay_in_their_scene() -> None:
+    script = script_of([CALM] * 12, [DANGER] * 12)
+    first = next(script.scenes())
+    model = ScriptedChatModel(
+        replies=[
+            tool_call(  # 70 s on from the last line: well into the next scene
+                "place_cue",
+                type="sfx",
+                line_id=first.lines[-1].id,
+                sound="sfx_door_knock",
+                offset_ms=70_000,
+            ),
+            tool_call(  # 3 minutes of street from line 6 runs past the scene's end
+                "place_cue",
+                type="ambience",
+                line_id=first.lines[6].id,
+                sound="amb_street",
+                duration_ms=180_000,
+            ),
+            tool_call(
+                "place_cue",
+                type="ambience",
+                line_id=first.lines[6].id,
+                sound="amb_street",
+                until_scene_end=True,
+            ),
+            tool_call(SUBMIT_DECISION, summary="Street noise."),
+            *keep_draft(1),
+        ]
+    )
+    timeline = timeline_for(script)
+    result = SoundDirectorAgent(lambda: model, "scripted").score(
+        script, timeline, Library(), BALANCED
+    )
+    errors = [s.result for s in result.trace.steps if s.error]
+    assert len(errors) == 2
+    assert "outside the scene" in errors[0]
+    assert "ambience ends with its scene" in errors[1]
+    street = next(c for c in result.cue_sheet.cues if c.id == "ch01-sc01-ai01")
+    assert street.duration_ms == "scene_end"
+    assert cross_scene_problems(result.cue_sheet.cues, timeline) == []
+
+
+def test_the_shared_check_catches_cues_outside_their_scene() -> None:
+    script = script_of([CALM] * 12, [DANGER] * 12)
+    first = next(script.scenes())
+    timeline = timeline_for(script)
+
+    def amb(line: int, offset: int = 0, duration: int | str = "scene_end") -> Cue:
+        return Cue.model_validate(
+            {
+                "id": f"amb{line}",
+                "type": CueType.AMBIENCE,
+                "anchor": {"line_id": first.lines[line].id, "offset_ms": offset},
+                "duration_ms": duration,
+                "intensity": 0.6,
+                "request": LibraryRequest(query="amb_street"),
+            }
+        )
+
+    assert cross_scene_problems([amb(6)], timeline) == []
+    long = amb(6, duration=180_000)
+    late = amb(11, offset=60_000)
+    problems = cross_scene_problems([long, late], timeline)
+    assert any(p.startswith("amb6 ambience runs") for p in problems)
+    assert any(p.startswith("amb11 starts") and "outside it" in p for p in problems)
+
+
+def test_merged_traces_never_repeat_a_step_number() -> None:
+    from cinemaudio.agents.trace import DecisionTrace, TraceStep
+
+    def trace(*steps: int) -> DecisionTrace:
+        return DecisionTrace(
+            agent="a", steps=[TraceStep(step=n, tool="t", args={}, result="") for n in steps]
+        )
+
+    merged = DecisionTrace.merged("a", [trace(1, 1, 3), trace(1, 2)])  # a gap, then two calls
+    assert [s.step for s in merged.steps] == [1, 1, 3, 4, 5]
