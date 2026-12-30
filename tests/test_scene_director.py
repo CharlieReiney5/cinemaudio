@@ -341,3 +341,25 @@ def test_merged_traces_never_repeat_a_step_number() -> None:
 
     merged = DecisionTrace.merged("a", [trace(1, 1, 3), trace(1, 2)])  # a gap, then two calls
     assert [s.step for s in merged.steps] == [1, 1, 3, 4, 5]
+
+
+def test_retrying_fallbacks_asks_again_only_for_scenes_that_fell_back(tmp_path: Path) -> None:
+    script = script_of([CALM] * 12, [DANGER] * 12)
+    timeline = timeline_for(script)
+    cache = ContentCache(tmp_path)
+    gives_up = ScriptedChatModel(replies=[*keep_draft(1), tool_call("list_cues")])
+    first = SoundDirectorAgent(lambda: gives_up, "scripted", cache=cache, max_steps=1).score(
+        script, timeline, Library(), BALANCED
+    )
+    assert [n.split(":")[0] for n in first.notes] == ["ch01-sc02"]
+    again = SoundDirectorAgent(no_model, "scripted", cache=cache, max_steps=1).score(
+        script, timeline, Library(), BALANCED
+    )
+    assert again.notes == first.notes  # without a retry the fallback stays cached
+    model = ScriptedChatModel(replies=keep_draft(1))
+    retried = SoundDirectorAgent(
+        lambda: model, "scripted", cache=cache, max_steps=1, retry_fallbacks=True
+    ).score(script, timeline, Library(), BALANCED)
+    assert retried.notes == []
+    assert len(model.calls) == 1  # scene 1's decision was reused
+    assert str(model.calls[0][-1].content).startswith("Scene ch01-sc02")

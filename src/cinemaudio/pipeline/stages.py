@@ -14,7 +14,7 @@ its output to ``build/`` so a person can read it.
 from pathlib import Path
 from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from cinemaudio.agents.trace import DecisionTrace
 from cinemaudio.cache import content_key
@@ -40,6 +40,12 @@ ADAPT_VERSION = "1"
 SCENES_VERSION = "1"
 TONE_VERSION = "1"
 SCORE_VERSION = "2"
+
+
+class ScoreNotes(BaseModel):
+    """The sound director's notes for a cached score, such as scenes that fell back."""
+
+    notes: list[str] = Field(default_factory=list)
 
 
 class StageError(RuntimeError):
@@ -214,19 +220,26 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
                 ctx.library.fingerprint(),
             )
             cached = ctx.cache.load_model("score", key, CueSheet)
+            held = ctx.cache.load_model("score-notes", key, ScoreNotes)
+            notes = held.notes if held is not None else []
+            if cached is not None and notes and ctx.retry_fallbacks:
+                cached = None  # a fresh run asks the model again for scenes that fell back
             if cached is None:
                 timeline = Timeline.build(
                     script, [r.duration_ms for r in state.renders], gaps, LEAD_IN_MS
                 )
                 result = director.score(script, timeline, ctx.library, style, plan)
-                for note in result.notes:
-                    ctx.report(f"score: {note}")
-                cue_sheet = result.cue_sheet
+                cue_sheet, notes = result.cue_sheet, result.notes
                 cue_sheet.check_anchors(script)
+                ctx.cache.save_model("score-notes", key, ScoreNotes(notes=notes))
                 ctx.cache.save_model("score", key, cue_sheet)
                 result.trace.write(build / "traces")
             else:
                 cue_sheet = cached
+            for note in notes:  # reported on every run, not only the one that made them
+                ctx.report(f"score: {note}")
+            if notes and not ctx.retry_fallbacks:
+                ctx.report("score: run with --fresh to ask the model again for those scenes")
         needs_generator = any(isinstance(c.request, GenerateRequest) for c in cue_sheet.cues)
         cue_sheet = resolve_assets(
             cue_sheet,

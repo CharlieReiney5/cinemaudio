@@ -136,19 +136,22 @@ class SoundDirectorAgent:
         generators: Mapping[str, bool] | None = None,
         cache: ContentCache | None = None,
         cache_breakpoints: bool = False,
+        retry_fallbacks: bool = False,
         max_steps: int = 16,
     ) -> None:
         """Set up the agent.
 
         ``generators`` says if ``music`` and ``sfx`` can generate; ``cache`` keeps each
         scene's decision so a resumed run never pays for it twice; ``cache_breakpoints``
-        marks prompts for Anthropic's prompt cache.
+        marks prompts for Anthropic's prompt cache; ``retry_fallbacks`` asks the model
+        again for scenes whose cached decision is a rules fallback (``run --fresh``).
         """
         self.model = model
         self.model_id = model_id
         self.generators = dict(generators or {})
         self.cache = cache
         self.cache_breakpoints = cache_breakpoints
+        self.retry_fallbacks = retry_fallbacks
         self.max_steps = max_steps
 
     def fingerprint(self) -> str:
@@ -202,6 +205,8 @@ class SoundDirectorAgent:
                 list((decided | {c.id: c for c in done.cues}).values()), timeline
             ):
                 done = None  # what came before it changed in a way the key can't see
+            if done is not None and done.note and self.retry_fallbacks:
+                done = None  # it fell back to the rules; the model gets another try
             if done is None:
                 model = model or self.model()
                 done = self._scene_or_rules(

@@ -269,3 +269,41 @@ def test_api_keys_never_reach_project_files(project: Project, keys: KeyStore) ->
     with closing(sqlite3.connect(project.state_dir / CHECKPOINTS)) as conn:
         dump = "\n".join(conn.iterdump())
     assert secret not in dump
+
+
+def test_fallback_scenes_are_reported_and_a_fresh_run_retries_them(
+    project: Project, keys: KeyStore
+) -> None:
+    from cinemaudio.cache import ContentCache
+    from cinemaudio.sound.agent import SoundDirectorAgent
+
+    cache = ContentCache(project.cache_dir)
+
+    def run(agent: SoundDirectorAgent, *, fresh: bool = False) -> list[str]:
+        said: list[str] = []
+        run_project(
+            context(project, keys, director_override=agent, report=said.append), fresh=fresh
+        )
+        return [line for line in said if line.startswith("score:")]
+
+    gives_up = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(50)])
+    first = run(SoundDirectorAgent(lambda: gives_up, "scripted", cache=cache, max_steps=1))
+    fell_back = [line for line in first if "used the rules draft" in line]
+    assert fell_back
+    assert "score: run with --fresh to ask the model again for those scenes" in first
+
+    def no_model() -> ScriptedChatModel:
+        raise AssertionError("a plain rerun should reuse the cached score")
+
+    second = run(SoundDirectorAgent(no_model, "scripted", cache=cache, max_steps=1))
+    assert [line for line in second if "used the rules draft" in line] == fell_back
+
+    decides = ScriptedChatModel(
+        replies=[tool_call("submit_decision", summary="Fine.") for _ in range(len(fell_back))]
+    )
+    agent = SoundDirectorAgent(
+        lambda: decides, "scripted", cache=cache, max_steps=1, retry_fallbacks=True
+    )
+    third = run(agent, fresh=True)
+    assert len(decides.calls) == len(fell_back)
+    assert not any("used the rules draft" in line or "--fresh" in line for line in third)
