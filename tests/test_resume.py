@@ -1,6 +1,8 @@
 """Resuming a failed run must not reuse work made from older input files or sound style."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,7 @@ from cinemaudio.audio import AudioClip, AudioError
 from cinemaudio.config import Project
 from cinemaudio.keys import KeyStore
 from cinemaudio.pipeline.context import RunContext
-from cinemaudio.pipeline.run import run_project
+from cinemaudio.pipeline.run import CHECKPOINTS, run_project
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
 from cinemaudio.sound.style import StyleName
@@ -68,6 +70,26 @@ def test_a_new_sound_style_starts_a_new_run(project_dir: Path, keys: KeyStore) -
     assert not outcome.resumed
     assert outcome.state.cue_sheet is not None
     assert outcome.state.cue_sheet.cues == []
+
+
+def _threads(project: Project) -> set[str]:
+    with closing(sqlite3.connect(project.state_dir / CHECKPOINTS)) as conn:
+        return {row[0] for row in conn.execute("SELECT DISTINCT thread_id FROM checkpoints")}
+
+
+def test_only_the_latest_run_keeps_its_checkpoints(project: Project, keys: KeyStore) -> None:
+    voice = FailsOnce()
+    with pytest.raises(ProviderError):
+        run_project(RunContext(project, keys=keys, voice_override=voice))
+    failed = _threads(project)
+    assert len(failed) == 1
+
+    # --fresh gives up on the failed run; a rerun after a finished run starts another.
+    first = run_project(RunContext(project, keys=keys, voice_override=voice), fresh=True)
+    assert _threads(project) == {first.thread_id}
+    second = run_project(RunContext(project, keys=keys, voice_override=voice))
+    assert not second.resumed
+    assert _threads(project) == {second.thread_id}
 
 
 def _use_files(project_dir: Path, sound: str) -> Project:
