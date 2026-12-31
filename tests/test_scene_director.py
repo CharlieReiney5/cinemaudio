@@ -357,9 +357,9 @@ def test_retrying_fallbacks_asks_again_only_for_scenes_that_fell_back(tmp_path: 
     )
     assert again.notes == first.notes  # without a retry the fallback stays cached
     model = ScriptedChatModel(replies=keep_draft(1))
-    retried = SoundDirectorAgent(
-        lambda: model, "scripted", cache=cache, max_steps=1, retry_fallbacks=True
-    ).score(script, timeline, Library(), BALANCED)
+    retried = SoundDirectorAgent(lambda: model, "scripted", cache=cache, max_steps=1).score(
+        script, timeline, Library(), BALANCED, retry_fallbacks=True
+    )
     assert retried.notes == []
     assert len(model.calls) == 1  # scene 1's decision was reused
     assert str(model.calls[0][-1].content).startswith("Scene ch01-sc02")

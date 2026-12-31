@@ -137,8 +137,14 @@ class SoundDirector(Protocol):
         library: Library,
         style: Style,
         plan: MusicPlan | None = None,
+        *,
+        retry_fallbacks: bool = False,
     ) -> ScoreResult:
-        """Place cues for the whole script, following ``plan`` for the music."""
+        """Place cues for the whole script, following ``plan`` for the music.
+
+        ``retry_fallbacks`` (``run --fresh``) asks a director that caches its decisions
+        to decide again where it fell back to the rules; others ignore it.
+        """
         ...
 
 
@@ -172,8 +178,10 @@ class RulesDirector:
         library: Library,
         style: Style,
         plan: MusicPlan | None = None,
+        *,
+        retry_fallbacks: bool = False,
     ) -> ScoreResult:
-        """Lay the beds from the music plan, then score every scene."""
+        """Lay the beds from the music plan, then score every scene (nothing to retry)."""
         draft = _Draft(DecisionTrace(agent="sound_director"))
         if style.any_sound:
             if style.beds:

@@ -69,7 +69,8 @@ run that stops partway (or a rerun after one line is re-recorded) only pays for 
 it hasn't decided yet. A scene the model can't decide gets the rules director's cues for that
 scene instead, fitted to the music and effects around it, and every run says which scenes
 did. Those scenes stay as they are until you run with `--fresh`, which asks the model again
-for them (and only them).
+for them. Their new cues can change what the next scenes see, so a few of those may be asked
+again too; every other scene is reused.
 
 Start your own project from a text file:
 

@@ -19,7 +19,7 @@ from cinemaudio.keys import KeyStore
 from cinemaudio.pipeline import ProjectState, Stage
 from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.run import CHECKPOINTS, checkpoint_types, run_project
-from cinemaudio.pipeline.stages import StageError, build_stages
+from cinemaudio.pipeline.stages import FRESH_HINT, StageError, build_stages
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
 from cinemaudio.schemas import Mode
@@ -290,7 +290,7 @@ def test_fallback_scenes_are_reported_and_a_fresh_run_retries_them(
     first = run(SoundDirectorAgent(lambda: gives_up, "scripted", cache=cache, max_steps=1))
     fell_back = [line for line in first if "used the rules draft" in line]
     assert fell_back
-    assert "score: run with --fresh to ask the model again for those scenes" in first
+    assert f"score: {FRESH_HINT}" in first
 
     def no_model() -> ScriptedChatModel:
         raise AssertionError("a plain rerun should reuse the cached score")
@@ -301,9 +301,11 @@ def test_fallback_scenes_are_reported_and_a_fresh_run_retries_them(
     decides = ScriptedChatModel(
         replies=[tool_call("submit_decision", summary="Fine.") for _ in range(len(fell_back))]
     )
-    agent = SoundDirectorAgent(
-        lambda: decides, "scripted", cache=cache, max_steps=1, retry_fallbacks=True
+    # The same kind of override as before: --fresh reaches it through the score stage.
+    third = run(
+        SoundDirectorAgent(lambda: decides, "scripted", cache=cache, max_steps=1), fresh=True
     )
-    third = run(agent, fresh=True)
     assert len(decides.calls) == len(fell_back)
     assert not any("used the rules draft" in line or "--fresh" in line for line in third)
+    # With nothing left that fell back, a fresh run reuses the whole score.
+    run(SoundDirectorAgent(no_model, "scripted", cache=cache, max_steps=1), fresh=True)

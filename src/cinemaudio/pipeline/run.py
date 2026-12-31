@@ -15,7 +15,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any, get_args
@@ -90,11 +90,10 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
     """Run (or resume) the pipeline for ``ctx.project``.
 
     ``fresh`` starts a new run instead of resuming, and also asks the sound director
-    agent again for any scene that fell back to the rules last time. Everything else
-    cached (spoken lines, decisions the model made) is still reused.
+    agent again for any scene that fell back to the rules last time (and any later
+    scene whose surrounding cues that changes). Everything else cached (spoken lines,
+    the other decisions the model made) is still reused.
     """
-    if fresh and not ctx.retry_fallbacks:
-        ctx = replace(ctx, retry_fallbacks=True)
     project = ctx.project
     pointer = project.state_dir / POINTER
     config_key = _run_key(ctx)
@@ -104,7 +103,7 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
         project_dir=project.root,
     )
     with open_checkpointer(project.state_dir) as saver:
-        graph = compile_pipeline(build_stages(ctx), checkpointer=saver)
+        graph = compile_pipeline(build_stages(ctx, retry_fallbacks=fresh), checkpointer=saver)
         thread_id = None if fresh else _resumable(graph, pointer, config_key)
         resumed = thread_id is not None
         if thread_id is None:

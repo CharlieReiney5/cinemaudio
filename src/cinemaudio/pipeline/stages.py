@@ -42,6 +42,12 @@ TONE_VERSION = "1"
 SCORE_VERSION = "2"
 
 
+FRESH_HINT = (
+    "run with --fresh to ask the model again for those scenes "
+    "(scenes right after them may be asked again too, if their new cues reach them)"
+)
+
+
 class ScoreNotes(BaseModel):
     """The sound director's notes for a cached score, such as scenes that fell back."""
 
@@ -83,8 +89,12 @@ def _publish(path: Path, value: BaseModel) -> None:
     path.write_text(value.model_dump_json(indent=2, exclude_none=True) + "\n", encoding="utf-8")
 
 
-def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
-    """Build the stages, bound to ``ctx``."""
+def build_stages(ctx: RunContext, *, retry_fallbacks: bool = False) -> dict[Stage, StageFn]:
+    """Build the stages, bound to ``ctx``.
+
+    ``retry_fallbacks`` (``run --fresh``) has the score stage ask the sound director
+    again for scenes that fell back to the rules, instead of reusing them.
+    """
     project, config = ctx.project, ctx.project.config
     build = project.build_dir
 
@@ -222,13 +232,15 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
             cached = ctx.cache.load_model("score", key, CueSheet)
             held = ctx.cache.load_model("score-notes", key, ScoreNotes)
             notes = held.notes if held is not None else []
-            if cached is not None and notes and ctx.retry_fallbacks:
+            if cached is not None and notes and retry_fallbacks:
                 cached = None  # a fresh run asks the model again for scenes that fell back
             if cached is None:
                 timeline = Timeline.build(
                     script, [r.duration_ms for r in state.renders], gaps, LEAD_IN_MS
                 )
-                result = director.score(script, timeline, ctx.library, style, plan)
+                result = director.score(
+                    script, timeline, ctx.library, style, plan, retry_fallbacks=retry_fallbacks
+                )
                 cue_sheet, notes = result.cue_sheet, result.notes
                 cue_sheet.check_anchors(script)
                 ctx.cache.save_model("score-notes", key, ScoreNotes(notes=notes))
@@ -238,8 +250,8 @@ def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
                 cue_sheet = cached
             for note in notes:  # reported on every run, not only the one that made them
                 ctx.report(f"score: {note}")
-            if notes and not ctx.retry_fallbacks:
-                ctx.report("score: run with --fresh to ask the model again for those scenes")
+            if notes and not retry_fallbacks:
+                ctx.report(f"score: {FRESH_HINT}")
         needs_generator = any(isinstance(c.request, GenerateRequest) for c in cue_sheet.cues)
         cue_sheet = resolve_assets(
             cue_sheet,

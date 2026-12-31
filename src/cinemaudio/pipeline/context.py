@@ -53,12 +53,6 @@ class RunContext:
     splitter_override: SceneSplitter | None = None
     toner_override: Toner | None = None
     style_override: StyleName | None = None
-    retry_fallbacks: bool = False
-    """Ask the sound director agent again for scenes that fell back to the rules.
-
-    Without it those scenes stay cached like any other decision, so a resumed run
-    never pays twice; ``run --fresh`` sets it.
-    """
 
     @cached_property
     def cache(self) -> ContentCache:
@@ -164,5 +158,4 @@ class RunContext:
             generators=can,
             cache=self.cache,
             cache_breakpoints=llm.name == "anthropic",
-            retry_fallbacks=self.retry_fallbacks,
         )
