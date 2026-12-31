@@ -56,7 +56,8 @@ your own edited cue sheet, set `[sound] cues = "my-cues.json"`; it always wins o
 director.
 
 The built-in library is synthesized in code and released as CC0, so it needs no download.
-Add your own recordings with a `library.toml` manifest listed under `[sound] libraries`.
+Add your own recordings with a `library.toml` manifest listed under `[sound] libraries`;
+its audio files live in the manifest's folder (or folders inside it).
 Two opt-in upgrades use the same interfaces: an LLM sound director agent
 (`director = "anthropic:claude-sonnet-5-5"` under `[providers]`) and generated sound
 effects from ElevenLabs (`sfx = "elevenlabs"`, with `cinemaudio keys set elevenlabs`).

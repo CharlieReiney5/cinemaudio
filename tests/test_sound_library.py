@@ -103,6 +103,40 @@ def test_user_manifest_adds_files(tmp_path: Path) -> None:
         library.asset(library.get("my_rain"), tmp_path, tmp_path / "cache2")
 
 
+@pytest.mark.parametrize("where", ["parent", "absolute", "link"])
+def test_a_manifest_cant_reach_files_outside_its_folder(tmp_path: Path, where: str) -> None:
+    """A cloned project's library mustn't get any file on the machine copied into it."""
+    secret = tmp_path / "home" / ".config" / "cinemaudio" / "credentials.toml"
+    secret.parent.mkdir(parents=True)
+    secret.write_text('[keys]\nelevenlabs = "sk-SECRET"\n', encoding="utf-8")
+    folder = tmp_path / "project" / "sounds"
+    folder.mkdir(parents=True)
+    file = {
+        "parent": "../../home/.config/cinemaudio/credentials.toml",
+        "absolute": secret.as_posix(),
+    }
+    if where == "link":
+        (folder / "rain.wav").symlink_to(secret)
+    manifest = write_manifest(
+        folder, USER_MANIFEST.replace('"rain.wav"', f'"{file.get(where, "rain.wav")}"')
+    )
+    library = Library.with_extras([manifest])
+    cache = tmp_path / "project" / ".cinemaudio" / "cache"
+    with pytest.raises(LibraryError, match="outside the library's folder"):
+        library.asset(library.get("my_rain"), tmp_path / "project", cache)
+    assert not cache.exists()
+
+
+def test_a_manifest_may_keep_its_files_in_subfolders(tmp_path: Path) -> None:
+    folder = tmp_path / "sounds"
+    (folder / "weather").mkdir(parents=True)
+    synth.write_wav(folder / "weather" / "rain.wav", np.zeros(4410))
+    manifest = write_manifest(folder, USER_MANIFEST.replace('"rain.wav"', '"weather/rain.wav"'))
+    library = Library.with_extras([manifest])
+    asset = library.asset(library.get("my_rain"), tmp_path, tmp_path / "cache")
+    assert (tmp_path / asset.path).is_file()
+
+
 @pytest.mark.parametrize(
     ("body", "error"),
     [

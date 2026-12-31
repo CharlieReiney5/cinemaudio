@@ -199,6 +199,14 @@ class Library:
             suffix = ".wav"
         else:
             source = (base / (entry.file or "")).resolve()
+            if not source.is_relative_to(base.resolve()):
+                # A manifest travels with a project, so a cloned one could otherwise have
+                # any file on this machine (a credentials file, say) copied into the
+                # project's cache. Absolute paths, ``..`` and links all resolve here.
+                raise LibraryError(
+                    f"{entry.id}: {entry.file} is outside the library's folder {base}; "
+                    "keep a library's audio files in the folder of its manifest"
+                )
             if not source.is_file():
                 raise LibraryError(f"{entry.id}: file not found: {source}")
             suffix = source.suffix
