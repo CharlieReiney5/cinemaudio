@@ -101,9 +101,10 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
         mode=project.config.project.mode,
         source_path=project.source_path,
         project_dir=project.root,
+        retry_fallbacks=fresh,  # in the checkpoint, so resuming a fresh run keeps it
     )
     with open_checkpointer(project.state_dir) as saver:
-        graph = compile_pipeline(build_stages(ctx, retry_fallbacks=fresh), checkpointer=saver)
+        graph = compile_pipeline(build_stages(ctx), checkpointer=saver)
         thread_id = None if fresh else _resumable(graph, pointer, config_key)
         resumed = thread_id is not None
         if thread_id is None:

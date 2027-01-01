@@ -16,8 +16,8 @@ the cross-scene rules (:func:`~cinemaudio.sound.director.cross_scene_problems`):
 * a bed that would play over the music before it first tries fading that music out
   under itself, as a placed bed does;
 * a bed that still breaks the timing rules (too soon after the last change) is
-  dropped with its stinger, and the music already playing carries on in its place
-  instead of leaving the scene silent;
+  dropped with its stinger, and the music still playing then carries on in its
+  place instead of leaving the scene silent;
 * a spot effect that would repeat one heard just before is dropped.
 
 Every drop and every change is returned with its reason, for the decision trace.
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from cinemaudio.schemas import Cue, CueType
-from cinemaudio.sound.director import cross_scene_problems, fade_out_under, paired_sting_id
+from cinemaudio.sound.director import fade_out_under, paired_sting_id, problems_after
 from cinemaudio.sound.timeline import Timeline
 
 
@@ -48,33 +48,36 @@ def fit_rules_scene(
 ) -> SceneFit:
     """Fit one scene's rules draft to the cues ``earlier`` scenes decided.
 
-    ``earlier`` holds every cue decided so far, beds still playing into this scene
-    included. The result's cues replace the earlier cues with the same ids.
+    ``earlier`` is every earlier cue the scene's cues are checked against: all of
+    them, or just their :func:`~cinemaudio.sound.director.nearby_cues`, beds still
+    playing into the scene included. It must pass the cross-scene rules on its own,
+    as every decided scene does. The result's cues replace the earlier cues with
+    the same ids.
     """
     before = {c.id: c for c in earlier}
     state = dict(before)
     changes: list[str] = []
     skipped: set[str] = set()
-    known = set(cross_scene_problems(list(state.values()), timeline))
 
-    def try_add(trial: dict[str, Cue]) -> list[str]:
-        """Problems ``trial`` adds to the ones already there; empty means it fits."""
-        return [p for p in cross_scene_problems(list(trial.values()), timeline) if p not in known]
+    def problems(trial: dict[str, Cue]) -> list[str]:
+        """List what breaks if the scene decides ``trial``; empty means it fits."""
+        new = [c for cid, c in trial.items() if before.get(cid) != c]
+        return problems_after(new, earlier, timeline)
 
     for cue in sorted(drafted, key=lambda c: timeline.cue_span(c).start_ms):
         if cue.id in skipped:
             continue
         trial = {**state, cue.id: cue}
-        problems = try_add(trial)
-        if problems and cue.type is CueType.MUSIC_BED:
+        found = problems(trial)
+        if found and cue.type is CueType.MUSIC_BED:
             faded = dict(trial)
-            if (cut := fade_out_under(cue, faded, timeline)) and not try_add(faded):
-                trial, problems = faded, []
+            if (cut := fade_out_under(cue, faded, timeline)) and not problems(faded):
+                trial, found = faded, []
                 changes.append(f"{', '.join(cut)} now fade out under {cue.id}")
-        if not problems:
+        if not found:
             state = trial
             continue
-        changes.append(f"dropped {cue.id}: {problems[0]}")
+        changes.append(f"dropped {cue.id}: {found[0]}")
         if cue.type is CueType.MUSIC_BED:
             sting = paired_sting_id(cue.id)
             if any(c.id == sting for c in drafted):
@@ -82,7 +85,7 @@ def fit_rules_scene(
                 changes.append(f"dropped {sting}: its music change was dropped")
             if carried := _play_on(cue, state, timeline):
                 extended = {**state, carried.id: carried}
-                if not try_add(extended):
+                if not problems(extended):
                     state = extended
                     changes.append(f"{carried.id} plays on in place of {cue.id}")
     changed = [state[c.id] for c in earlier if state[c.id] != c]
@@ -91,12 +94,16 @@ def fit_rules_scene(
 
 
 def _play_on(dropped: Cue, state: dict[str, Cue], timeline: Timeline) -> Cue | None:
-    """Return the bed playing when ``dropped`` would have started, lengthened to its end."""
+    """Return the bed still playing when ``dropped`` would have started, lengthened to its end.
+
+    Only a bed that is playing then carries on: music that already stopped stays stopped.
+    """
     begins = timeline.cue_span(dropped).start_ms
     playing = [
         c
         for c in state.values()
-        if c.type is CueType.MUSIC_BED and timeline.cue_span(c).start_ms < begins
+        if c.type is CueType.MUSIC_BED
+        and timeline.cue_span(c).start_ms < begins < timeline.cue_span(c).end_ms
     ]
     if not playing:
         return None

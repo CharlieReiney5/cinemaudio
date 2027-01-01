@@ -29,6 +29,7 @@ from cinemaudio.pipeline.state import ProjectState, Stage
 from cinemaudio.render import render_script
 from cinemaudio.review import review
 from cinemaudio.schemas import CueSheet, GenerateRequest, MusicPlan, Script
+from cinemaudio.schemas._base import StrictModel
 from cinemaudio.sound.assets import resolve_assets
 from cinemaudio.sound.credits import credits_markdown
 from cinemaudio.sound.timeline import Timeline
@@ -48,7 +49,7 @@ FRESH_HINT = (
 )
 
 
-class ScoreNotes(BaseModel):
+class ScoreNotes(StrictModel):
     """The sound director's notes for a cached score, such as scenes that fell back."""
 
     notes: list[str] = Field(default_factory=list)
@@ -89,12 +90,8 @@ def _publish(path: Path, value: BaseModel) -> None:
     path.write_text(value.model_dump_json(indent=2, exclude_none=True) + "\n", encoding="utf-8")
 
 
-def build_stages(ctx: RunContext, *, retry_fallbacks: bool = False) -> dict[Stage, StageFn]:
-    """Build the stages, bound to ``ctx``.
-
-    ``retry_fallbacks`` (``run --fresh``) has the score stage ask the sound director
-    again for scenes that fell back to the rules, instead of reusing them.
-    """
+def build_stages(ctx: RunContext) -> dict[Stage, StageFn]:
+    """Build the stages, bound to ``ctx``."""
     project, config = ctx.project, ctx.project.config
     build = project.build_dir
 
@@ -208,6 +205,7 @@ def build_stages(ctx: RunContext, *, retry_fallbacks: bool = False) -> dict[Stag
             raise StageError("there are no rendered lines; render must run before score")
         gaps = pauses(script, _need(state.source, "source").chapters[0], config.mix)
         style = ctx.style
+        retry_fallbacks = state.retry_fallbacks  # from `run --fresh`, kept across a resume
         if config.sound.cues is not None:
             path = project.root / config.sound.cues
             try:

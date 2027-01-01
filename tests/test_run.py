@@ -309,3 +309,34 @@ def test_fallback_scenes_are_reported_and_a_fresh_run_retries_them(
     assert not any("used the rules draft" in line or "--fresh" in line for line in third)
     # With nothing left that fell back, a fresh run reuses the whole score.
     run(SoundDirectorAgent(no_model, "scripted", cache=cache, max_steps=1), fresh=True)
+
+
+def test_a_resumed_fresh_run_still_retries_the_fallback_scenes(
+    project: Project, keys: KeyStore
+) -> None:
+    from cinemaudio.cache import ContentCache
+    from cinemaudio.sound.agent import SoundDirectorAgent
+
+    cache = ContentCache(project.cache_dir)
+    gives_up = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(50)])
+    agent = SoundDirectorAgent(lambda: gives_up, "scripted", cache=cache, max_steps=1)
+    run_project(context(project, keys, director_override=agent))
+    fell_back = len(gives_up.calls)
+    assert fell_back
+
+    def out_of_credit() -> ScriptedChatModel:
+        raise ProviderError("the host says the account is out of credit")
+
+    broken = SoundDirectorAgent(out_of_credit, "scripted", cache=cache, max_steps=1)
+    with pytest.raises(ProviderError):  # the fresh run stops in the score stage
+        run_project(context(project, keys, director_override=broken), fresh=True)
+
+    decides = ScriptedChatModel(
+        replies=[tool_call("submit_decision", summary="Fine.") for _ in range(fell_back)]
+    )
+    said: list[str] = []
+    agent = SoundDirectorAgent(lambda: decides, "scripted", cache=cache, max_steps=1)
+    outcome = run_project(context(project, keys, director_override=agent, report=said.append))
+    assert outcome.resumed  # a plain run picks the fresh one up where it stopped
+    assert len(decides.calls) == fell_back  # and still asks again for the scenes that fell back
+    assert not any("used the rules draft" in line for line in said)

@@ -15,7 +15,12 @@ from cinemaudio.fiction.segment import segment_chapter
 from cinemaudio.ingest import build_chapter
 from cinemaudio.schemas import Anchor, Cue, CueType, LibraryRequest, Script
 from cinemaudio.sound.agent import SCENE_CACHE, SoundDirectorAgent
-from cinemaudio.sound.director import RulesDirector, cross_scene_problems, fade_out_under
+from cinemaudio.sound.director import (
+    RulesDirector,
+    cross_scene_problems,
+    fade_out_under,
+    problems_after,
+)
 from cinemaudio.sound.fallback import fit_rules_scene
 from cinemaudio.sound.library import Library
 from cinemaudio.sound.style import STYLES, StyleName
@@ -363,3 +368,82 @@ def test_retrying_fallbacks_asks_again_only_for_scenes_that_fell_back(tmp_path: 
     assert retried.notes == []
     assert len(model.calls) == 1  # scene 1's decision was reused
     assert str(model.calls[0][-1].content).startswith("Scene ch01-sc02")
+
+
+# ------------------------------------------------------------------ nearby window
+
+
+def test_checking_only_nearby_cues_gives_the_same_verdict() -> None:
+    """problems_after agrees with a check of the whole book, for any valid book so far."""
+    rng = random.Random(11)
+    script = script_of(*([CALM] * 6 for _ in range(12)))
+    timeline = timeline_for(script)
+    lines = list(script.lines())
+    sounds = ["sfx_door_knock", "sfx_clock_chime", "sfx_paper_rustle"]
+
+    def random_cue(n: int, after: int) -> Cue:
+        kind = rng.choice([CueType.MUSIC_BED, CueType.SFX, CueType.SFX, CueType.AMBIENCE])
+        length: int | str = 8_000
+        if kind is not CueType.SFX:
+            length = rng.choice([rng.randrange(10_000, 120_000), 0]) or "scene_end"
+        return Cue.model_validate(
+            {
+                "id": f"c{n}",
+                "type": kind,
+                "anchor": {
+                    "line_id": rng.choice(lines[after : after + 12]).id,
+                    "offset_ms": rng.randrange(-6_000, 3_000),
+                },
+                "duration_ms": length,
+                "intensity": 0.7,
+                "request": {"kind": "library", "query": rng.choice(sounds)},
+            }
+        )
+
+    agreed = problems_seen = 0
+    for trial in range(300):
+        earlier: list[Cue] = []
+        at = 0
+        for n in range(rng.randrange(0, 25)):  # a valid book so far, cue by cue
+            cue = random_cue(n, at)
+            if not cross_scene_problems([*earlier, cue], timeline):
+                earlier.append(cue)
+            at = min(at + rng.randrange(0, 3), len(lines) - 12)
+        new = [random_cue(100 + n, at) for n in range(rng.randrange(1, 4))]
+        if earlier and rng.random() < 0.3:  # sometimes a scene changes an earlier cue
+            old = rng.choice(earlier)
+            new.append(old.model_copy(update={"duration_ms": rng.randrange(10_000, 90_000)}))
+        replaced = {c.id for c in new}
+        whole = cross_scene_problems(
+            [*(c for c in earlier if c.id not in replaced), *new], timeline
+        )
+        windowed = problems_after(new, earlier, timeline)
+        assert bool(windowed) == bool(whole), (trial, whole, windowed)
+        agreed += 1
+        problems_seen += bool(whole)
+    assert agreed == 300
+    assert 30 < problems_seen < 270  # both verdicts came up plenty of times
+
+
+def test_a_long_book_checks_each_scene_against_a_few_cues(monkeypatch: pytest.MonkeyPatch) -> None:
+    import cinemaudio.sound.director as director
+
+    script = script_of(*([[CALM] * 10, [KNOCK, *[DANGER] * 9]] * 40))  # 80 scenes
+    timeline = timeline_for(script)
+    sizes: list[int] = []
+    real = director.cross_scene_problems
+
+    def counting(cues: list[Cue], timeline: Timeline) -> list[str]:
+        sizes.append(len(cues))
+        return real(cues, timeline)
+
+    monkeypatch.setattr(director, "cross_scene_problems", counting)
+    model = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(80)])
+    result = SoundDirectorAgent(lambda: model, "scripted", max_steps=1).score(
+        script, timeline, Library(), BALANCED
+    )
+    rules = RulesDirector().score(script, timeline, Library(), BALANCED).cue_sheet.cues
+    assert by_id(result.cue_sheet.cues) == by_id(rules)
+    assert len(rules) > 250
+    assert max(sizes) < 25  # the window, not the whole book, however long it gets
+    assert real(result.cue_sheet.cues, timeline) == []

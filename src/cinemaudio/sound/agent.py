@@ -59,8 +59,9 @@ from cinemaudio.sound.director import (
     SFX_REPEAT_GAP_MS,
     RulesDirector,
     ScoreResult,
-    cross_scene_problems,
     fade_out_under,
+    nearby_cues,
+    problems_after,
     rule_steps,
 )
 from cinemaudio.sound.fallback import fit_rules_scene
@@ -72,6 +73,7 @@ from cinemaudio.sound.timeline import (
     SCENE_END_RING_MS,
     SPOT_EFFECT_MAX_MS,
     SPOT_EFFECT_MS,
+    Span,
     Timeline,
 )
 
@@ -193,32 +195,33 @@ class SoundDirectorAgent:
         instructions = self.instructions(library)
         model: BaseChatModel | None = None  # built on the first scene that isn't cached
         decided: dict[str, Cue] = {}  # every cue so far; a later scene may replace one
+        spans: dict[str, Span] = {}  # where each decided cue plays, worked out once
         traces: list[DecisionTrace] = []
         notes: list[str] = []
         for scene in script.scenes():
             begins = timeline.scenes[scene.id].start_ms
-            playing = [c for c in decided.values() if _plays_into(c, begins, timeline)]
+            playing = [c for c in decided.values() if _plays_into(c, spans[c.id], begins)]
             carried = frozenset(c.id for c in playing)
             mine = [*playing, *drafted.get(scene.id, [])]  # a stable order: it is in the key
             task = describe_scene(scene, timeline, mine, style, carried)
             key = self._scene_key(
-                instructions, task, scene, decided.values(), timeline, library, style
+                instructions, task, scene, decided.values(), spans, timeline, library, style
             )
+            near = _checked_against(list(decided.values()), spans, begins, timeline)
             done = self.cache.load_model(SCENE_CACHE, key, SceneScore) if self.cache else None
-            if done is not None and cross_scene_problems(
-                list((decided | {c.id: c for c in done.cues}).values()), timeline
-            ):
+            if done is not None and not _still_fits(done.cues, near, decided, timeline):
                 done = None  # what came before it changed in a way the key can't see
             if done is not None and done.note and retry_fallbacks:
                 done = None  # it fell back to the rules; the model gets another try
             if done is None:
                 model = model or self.model()
                 done = self._scene_or_rules(
-                    scene, mine, decided, carried, timeline, library, style, model, why
+                    scene, mine, near, carried, timeline, library, style, model, why
                 )
                 if self.cache is not None:  # a fallback is cached too: its calls were paid for
                     self.cache.save_model(SCENE_CACHE, key, done)
             decided |= {c.id: c for c in done.cues}
+            spans |= {c.id: timeline.cue_span(c) for c in done.cues}
             traces.append(done.trace)
             if done.note:
                 notes.append(done.note)
@@ -231,6 +234,7 @@ class SoundDirectorAgent:
         task: str,
         scene: Scene,
         decided: Iterable[Cue],
+        spans: Mapping[str, Span],
         timeline: Timeline,
         library: Library,
         style: Style,
@@ -247,9 +251,8 @@ class SoundDirectorAgent:
         ]
         earlier = list(decided)
         nearby = [
-            (cue, since(span.start_ms, span.end_ms))
-            for cue in _nearby(earlier, begins, timeline)
-            for span in [timeline.cue_span(cue)]
+            (cue, since(spans[cue.id].start_ms, spans[cue.id].end_ms))
+            for cue in _nearby(earlier, spans, begins)
         ]
         # The first change has its own rule (25 s after the first bed, not 30 s after
         # the last change), so it matters whether zero, one or more beds came before.
@@ -271,7 +274,7 @@ class SoundDirectorAgent:
         self,
         scene: Scene,
         mine: list[Cue],
-        decided: dict[str, Cue],
+        near: list[Cue],
         carried: frozenset[str],
         timeline: Timeline,
         library: Library,
@@ -279,8 +282,11 @@ class SoundDirectorAgent:
         model: BaseChatModel,
         why: Mapping[str, TraceStep],
     ) -> SceneScore:
-        """Let the agent decide the scene; fall back to the fitted rules draft if it can't."""
-        earlier = [c for c in decided.values() if c.id not in carried]
+        """Let the agent decide the scene; fall back to the fitted rules draft if it can't.
+
+        ``near`` is what the scene is checked against (:func:`_checked_against`).
+        """
+        earlier = [c for c in near if c.id not in carried]
         try:
             cues, trace = self._scene(
                 scene, mine, earlier, timeline, library, style, model, carried
@@ -288,7 +294,7 @@ class SoundDirectorAgent:
         except AgentError as exc:
             note = f"{scene.id}: used the rules draft ({_first_line(exc)})"
             own = [c for c in mine if c.id not in carried]
-            fit = fit_rules_scene(own, list(decided.values()), timeline)
+            fit = fit_rules_scene(own, near, timeline)
             steps = [
                 TraceStep(step=1, tool="rule:fallback", args={}, result=note, error=True),
                 *(why[c.id] for c in fit.cues if c.id in why),
@@ -496,7 +502,7 @@ class SoundDirectorAgent:
                         f"{generated} generated sounds is more than {MAX_GENERATED_PER_SCENE} "
                         "per scene; use library sounds for the rest"
                     )
-                if problems := cross_scene_problems([*earlier, *cues.values()], timeline):
+                if problems := problems_after(list(cues.values()), earlier, timeline):
                     raise ValueError("; ".join(problems))
                 return self
 
@@ -512,29 +518,59 @@ class SoundDirectorAgent:
         return list(cues.values()), result.trace
 
 
-def _plays_into(cue: Cue, at_ms: float, timeline: Timeline) -> bool:
+def _plays_into(cue: Cue, span: Span, at_ms: float) -> bool:
     """Check whether ``cue`` is a bed that started before ``at_ms`` and plays on past it."""
     if cue.type is not CueType.MUSIC_BED:
         return False
-    span = timeline.cue_span(cue)
     return span.start_ms < at_ms and span.end_ms > at_ms + MAX_BED_OVERLAP_MS
 
 
-def _nearby(decided: list[Cue], begins: float, timeline: Timeline) -> list[Cue]:
+def _checked_against(
+    decided: list[Cue], spans: Mapping[str, Span], begins: float, timeline: Timeline
+) -> list[Cue]:
     """Pick the earlier cues a scene starting at ``begins`` is checked against.
 
-    Spot effects of the last :data:`SFX_REPEAT_GAP_MS` (for repeats), the latest bed
-    (for the change-gap rules) and any bed ending near the scene's start (for
-    overlaps). Anything further back can't change whether the scene's cues pass.
+    Its own cues start at most :data:`SCENE_LEAD_MS` early (the scene-bound rule), and
+    the only earlier cues it can change are beds still playing then, so the window
+    starts at whichever of those starts first. Every check of the scene (the agent's
+    decision, the fallback, a cached decision) then looks at this list alone, which
+    gives the same verdict as the whole book so far (:func:`problems_after`).
+    """
+    earliest = begins - SCENE_LEAD_MS
+    reach = [
+        spans[c.id].start_ms
+        for c in decided
+        if c.type is CueType.MUSIC_BED and spans[c.id].end_ms > earliest - MAX_BED_OVERLAP_MS
+    ]
+    return nearby_cues(decided, min([earliest, *reach]), timeline, spans)
+
+
+def _still_fits(
+    cues: list[Cue], near: list[Cue], decided: dict[str, Cue], timeline: Timeline
+) -> bool:
+    """Check that a cached scene still fits the cues now decided before it."""
+    known = {c.id for c in near}
+    if any(c.id in decided and c.id not in known for c in cues):
+        return False  # it changes an earlier cue outside the window: decide it afresh
+    return not problems_after(cues, near, timeline)
+
+
+def _nearby(decided: list[Cue], spans: Mapping[str, Span], begins: float) -> list[Cue]:
+    """Pick the earlier cues that go into a scene's cache key.
+
+    Spot effects of the last :data:`SFX_REPEAT_GAP_MS`, the latest bed and any bed
+    ending near the scene's start: what the agent's choices can depend on. It is
+    narrower than :func:`_checked_against` on purpose, so an edit further back
+    doesn't re-pay the scene; a cached decision is still checked against the full
+    window before it is reused.
     """
     beds = sorted(
-        (c for c in decided if c.type is CueType.MUSIC_BED),
-        key=lambda c: timeline.cue_span(c).start_ms,
+        (c for c in decided if c.type is CueType.MUSIC_BED), key=lambda c: spans[c.id].start_ms
     )
     latest = beds[-1].id if beds else None
     out = []
     for cue in decided:
-        span = timeline.cue_span(cue)
+        span = spans[cue.id]
         if (cue.type is CueType.SFX and span.start_ms > begins - SFX_REPEAT_GAP_MS) or (
             cue.type is CueType.MUSIC_BED
             and (cue.id == latest or span.end_ms > begins - MIN_CHANGE_GAP_MS)

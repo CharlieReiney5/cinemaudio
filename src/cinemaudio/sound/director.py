@@ -20,7 +20,7 @@ from this draft and edits it.
 """
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -41,9 +41,9 @@ from cinemaudio.schemas import (
     ScriptLine,
 )
 from cinemaudio.sound.library import Library
-from cinemaudio.sound.music import bed_problems, plan_beds
+from cinemaudio.sound.music import MAX_BED_OVERLAP_MS, bed_problems, plan_beds
 from cinemaudio.sound.style import Style
-from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Timeline
+from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Span, Timeline
 from cinemaudio.sound.tone import RulesToner
 
 RULES_VERSION = "4"
@@ -372,6 +372,63 @@ def cross_scene_problems(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
         + repeated_effects(cues, timeline)
         + bed_problems(beds, timeline.length_ms)
     )
+
+
+def problems_after(new: Sequence[Cue], earlier: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Check ``new`` cues against the cues decided before them; empty means they pass.
+
+    Gives the same verdict as ``cross_scene_problems([*earlier, *new])`` whenever
+    ``earlier`` passes on its own (every decided scene does), but looks only at
+    :func:`nearby_cues`, so checking one scene costs the same early in a book as late
+    in it. Cues in ``new`` replace the earlier cues with the same ids.
+    """
+    if not new:
+        return []
+    replaced = {c.id for c in new}
+    start = min(timeline.cue_span(c).start_ms for c in new)
+    before = nearby_cues([c for c in earlier if c.id not in replaced], start, timeline)
+    return cross_scene_problems([*before, *new], timeline)
+
+
+def nearby_cues(
+    earlier: Sequence[Cue],
+    from_ms: float,
+    timeline: Timeline,
+    spans: Mapping[str, Span] | None = None,
+) -> list[Cue]:
+    """Pick the earlier cues that can decide whether cues starting at ``from_ms`` pass.
+
+    * **Effects** of the last :data:`SFX_REPEAT_GAP_MS`: an older one is too far back
+      to be repeated.
+    * **Beds**: in start order, the latest ones back to whichever comes first of (a)
+      the first bed still playing within :data:`MAX_BED_OVERLAP_MS` of ``from_ms``
+      (for overlaps) and (b) the second-to-last bed starting before ``from_ms`` (so a
+      new bed has the same predecessor, and counts as the first change or a later
+      one, exactly as in the whole list). Older beds can't overlap a new one.
+
+    Other kinds of cue have no rule across scenes. The earlier cues keep their order,
+    and a bed left out never gets a stricter check in the smaller list, so a list of
+    earlier cues that passes still passes. ``spans`` may hold each cue's span already
+    worked out, by id, so a caller checking scene after scene doesn't redo them.
+    """
+    known = spans or {}
+    spans = {c.id: known.get(c.id) or timeline.cue_span(c) for c in earlier}
+    beds = sorted(
+        (c for c in earlier if c.type is CueType.MUSIC_BED), key=lambda c: spans[c.id].start_ms
+    )
+    starting_before = sum(1 for c in beds if spans[c.id].start_ms < from_ms)
+    first = max(0, starting_before - 2)
+    for index, bed in enumerate(beds[:first]):
+        if spans[bed.id].end_ms > from_ms - MAX_BED_OVERLAP_MS:
+            first = index
+            break
+    keep = {c.id for c in beds[first:]}
+    return [
+        c
+        for c in earlier
+        if c.id in keep
+        or (c.type is CueType.SFX and spans[c.id].start_ms > from_ms - SFX_REPEAT_GAP_MS)
+    ]
 
 
 def out_of_scene(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
