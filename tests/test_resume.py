@@ -203,3 +203,23 @@ file = "rain.wav"
 
     assert not outcome.resumed  # resuming would mix the broken copy from the cache again
     assert outcome.state.review is not None
+
+
+def test_a_cue_sheets_own_recording_edited_in_place_is_mixed_again(
+    project_dir: Path, keys: KeyStore
+) -> None:
+    recording = project_dir / "my-rain.wav"
+    write_wav(recording, render_recipe("amb_rain"))
+    cues = project_dir / "cues.json"
+    asset = {"path": "my-rain.wav", "source": "me", "license": "CC0-1.0"}
+    cues.write_text(json.dumps({"cues": [_rain_cue(asset=asset)]}), encoding="utf-8")
+    project = _use_files(project_dir, 'cues = "cues.json"')
+    first = run_project(RunContext(project, keys=keys))
+    assert first.state.mix is not None
+
+    # The user re-exports their recording under the same name; the cue sheet is unchanged.
+    write_wav(recording, render_recipe("amb_fireplace"))
+    second = run_project(RunContext(project, keys=keys))
+
+    assert second.state.mix is not None
+    assert second.state.mix.key != first.state.mix.key
