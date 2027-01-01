@@ -19,7 +19,7 @@ from cinemaudio.keys import KeyStore
 from cinemaudio.pipeline import ProjectState, Stage
 from cinemaudio.pipeline.context import RunContext
 from cinemaudio.pipeline.run import CHECKPOINTS, checkpoint_types, run_project
-from cinemaudio.pipeline.stages import StageError, build_stages
+from cinemaudio.pipeline.stages import FRESH_HINT, StageError, build_stages
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
 from cinemaudio.schemas import Mode
@@ -269,3 +269,74 @@ def test_api_keys_never_reach_project_files(project: Project, keys: KeyStore) ->
     with closing(sqlite3.connect(project.state_dir / CHECKPOINTS)) as conn:
         dump = "\n".join(conn.iterdump())
     assert secret not in dump
+
+
+def test_fallback_scenes_are_reported_and_a_fresh_run_retries_them(
+    project: Project, keys: KeyStore
+) -> None:
+    from cinemaudio.cache import ContentCache
+    from cinemaudio.sound.agent import SoundDirectorAgent
+
+    cache = ContentCache(project.cache_dir)
+
+    def run(agent: SoundDirectorAgent, *, fresh: bool = False) -> list[str]:
+        said: list[str] = []
+        run_project(
+            context(project, keys, director_override=agent, report=said.append), fresh=fresh
+        )
+        return [line for line in said if line.startswith("score:")]
+
+    gives_up = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(50)])
+    first = run(SoundDirectorAgent(lambda: gives_up, "scripted", cache=cache, max_steps=1))
+    fell_back = [line for line in first if "used the rules draft" in line]
+    assert fell_back
+    assert f"score: {FRESH_HINT}" in first
+
+    def no_model() -> ScriptedChatModel:
+        raise AssertionError("a plain rerun should reuse the cached score")
+
+    second = run(SoundDirectorAgent(no_model, "scripted", cache=cache, max_steps=1))
+    assert [line for line in second if "used the rules draft" in line] == fell_back
+
+    decides = ScriptedChatModel(
+        replies=[tool_call("submit_decision", summary="Fine.") for _ in range(len(fell_back))]
+    )
+    # The same kind of override as before: --fresh reaches it through the score stage.
+    third = run(
+        SoundDirectorAgent(lambda: decides, "scripted", cache=cache, max_steps=1), fresh=True
+    )
+    assert len(decides.calls) == len(fell_back)
+    assert not any("used the rules draft" in line or "--fresh" in line for line in third)
+    # With nothing left that fell back, a fresh run reuses the whole score.
+    run(SoundDirectorAgent(no_model, "scripted", cache=cache, max_steps=1), fresh=True)
+
+
+def test_a_resumed_fresh_run_still_retries_the_fallback_scenes(
+    project: Project, keys: KeyStore
+) -> None:
+    from cinemaudio.cache import ContentCache
+    from cinemaudio.sound.agent import SoundDirectorAgent
+
+    cache = ContentCache(project.cache_dir)
+    gives_up = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(50)])
+    agent = SoundDirectorAgent(lambda: gives_up, "scripted", cache=cache, max_steps=1)
+    run_project(context(project, keys, director_override=agent))
+    fell_back = len(gives_up.calls)
+    assert fell_back
+
+    def out_of_credit() -> ScriptedChatModel:
+        raise ProviderError("the host says the account is out of credit")
+
+    broken = SoundDirectorAgent(out_of_credit, "scripted", cache=cache, max_steps=1)
+    with pytest.raises(ProviderError):  # the fresh run stops in the score stage
+        run_project(context(project, keys, director_override=broken), fresh=True)
+
+    decides = ScriptedChatModel(
+        replies=[tool_call("submit_decision", summary="Fine.") for _ in range(fell_back)]
+    )
+    said: list[str] = []
+    agent = SoundDirectorAgent(lambda: decides, "scripted", cache=cache, max_steps=1)
+    outcome = run_project(context(project, keys, director_override=agent, report=said.append))
+    assert outcome.resumed  # a plain run picks the fresh one up where it stopped
+    assert len(decides.calls) == fell_back  # and still asks again for the scenes that fell back
+    assert not any("used the rules draft" in line for line in said)

@@ -20,7 +20,7 @@ from this draft and edits it.
 """
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -41,9 +41,9 @@ from cinemaudio.schemas import (
     ScriptLine,
 )
 from cinemaudio.sound.library import Library
-from cinemaudio.sound.music import plan_beds
+from cinemaudio.sound.music import MAX_BED_OVERLAP_MS, bed_problems, plan_beds
 from cinemaudio.sound.style import Style
-from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Timeline
+from cinemaudio.sound.timeline import SCENE_END_RING_MS, SPOT_EFFECT_MS, Span, Timeline
 from cinemaudio.sound.tone import RulesToner
 
 RULES_VERSION = "4"
@@ -62,6 +62,8 @@ SFX_MIN_GAP_MS = 2_000
 """Two effects closer than this blur into each other."""
 SFX_WINDOW_MS = 60_000
 """The style's effects-per-minute budget is counted over any window this long."""
+SCENE_LEAD_MS = 5_000
+"""How far before its scene's first line a cue may start, to lead into the scene."""
 
 
 def _words(*stems: str) -> re.Pattern[str]:
@@ -113,10 +115,12 @@ SPOT_RULES: tuple[SpotRule, ...] = (
 
 @dataclass
 class ScoreResult:
-    """A cue sheet (requests only; assets are resolved later) and why."""
+    """A cue sheet (requests only; assets are resolved later), why, and any notes."""
 
     cue_sheet: CueSheet
     trace: DecisionTrace
+    notes: list[str] = field(default_factory=list)
+    """Things a person should know, such as a scene that fell back to the rules."""
 
 
 class SoundDirector(Protocol):
@@ -133,8 +137,14 @@ class SoundDirector(Protocol):
         library: Library,
         style: Style,
         plan: MusicPlan | None = None,
+        *,
+        retry_fallbacks: bool = False,
     ) -> ScoreResult:
-        """Place cues for the whole script, following ``plan`` for the music."""
+        """Place cues for the whole script, following ``plan`` for the music.
+
+        ``retry_fallbacks`` (``run --fresh``) asks a director that caches its decisions
+        to decide again where it fell back to the rules; others ignore it.
+        """
         ...
 
 
@@ -149,15 +159,7 @@ class _Draft:
 
     def add(self, cue: Cue, rule: str, reason: str) -> None:
         self.cues.append(cue)
-        self.trace.steps.append(
-            TraceStep(
-                step=len(self.trace.steps) + 1,
-                tool=f"rule:{rule}",
-                args=cue.model_dump(mode="json", exclude_none=True),
-                result=cue.id,
-                reason=reason,
-            )
-        )
+        self.trace.steps.append(rule_step(len(self.trace.steps) + 1, cue, rule, reason))
 
 
 class RulesDirector:
@@ -176,8 +178,10 @@ class RulesDirector:
         library: Library,
         style: Style,
         plan: MusicPlan | None = None,
+        *,
+        retry_fallbacks: bool = False,
     ) -> ScoreResult:
-        """Lay the beds from the music plan, then score every scene."""
+        """Lay the beds from the music plan, then score every scene (nothing to retry)."""
         draft = _Draft(DecisionTrace(agent="sound_director"))
         if style.any_sound:
             if style.beds:
@@ -242,7 +246,7 @@ class RulesDirector:
             turned = seg.change in STING_CHANGES or seg.mood in STING_MOODS
             if style.stingers and index and turned:
                 sting = Cue(
-                    id=f"{seg.scene_id}-sting{number:02d}",
+                    id=paired_sting_id(cue.id),
                     type=CueType.STINGER,
                     anchor=Anchor(line_id=bed.line_id, offset_ms=-1200),
                     duration_ms=4000,
@@ -323,7 +327,153 @@ class RulesDirector:
         draft.add(cue, "stinger", "close the excerpt")
 
 
+def rule_step(step: int, cue: Cue, rule: str, reason: str) -> TraceStep:
+    """Record why the rules placed ``cue``; :func:`rule_steps` finds it again by its id."""
+    return TraceStep(
+        step=step,
+        tool=f"rule:{rule}",
+        args=cue.model_dump(mode="json", exclude_none=True),
+        result=cue.id,
+        reason=reason,
+    )
+
+
+def rule_steps(trace: DecisionTrace) -> dict[str, TraceStep]:
+    """Map each cue the rules placed to its trace step, by the cue's own id."""
+    return {
+        str(s.args["id"]): s for s in trace.steps if s.tool.startswith("rule:") and "id" in s.args
+    }
+
+
 # ------------------------------------------------------------------ analysis
+
+
+def paired_sting_id(bed_id: str) -> str:
+    """Return the id of the stinger the rules put on the music change starting ``bed_id``."""
+    head, _, number = bed_id.rpartition("-bed")
+    return f"{head}-sting{number}"
+
+
+def cross_scene_problems(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Rules that hold across scene breaks, as messages; empty means ``cues`` pass.
+
+    The same spot effect never repeats within :data:`SFX_REPEAT_GAP_MS`, and the beds
+    keep the timing rules of :func:`~cinemaudio.sound.music.bed_problems`. Both
+    directors' output passes, and so must every scene the agent decides.
+    """
+    beds = [
+        (c.id, span.start_ms, span.end_ms)
+        for c in cues
+        if c.type is CueType.MUSIC_BED
+        for span in [timeline.cue_span(c)]
+    ]
+    return (
+        out_of_scene(cues, timeline)
+        + repeated_effects(cues, timeline)
+        + bed_problems(beds, timeline.length_ms)
+    )
+
+
+def problems_after(new: Sequence[Cue], earlier: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Check ``new`` cues against the cues decided before them; empty means they pass.
+
+    Gives the same verdict as ``cross_scene_problems([*earlier, *new])`` whenever
+    ``earlier`` passes on its own (every decided scene does), but looks only at
+    :func:`nearby_cues`, so checking one scene costs the same early in a book as late
+    in it. Cues in ``new`` replace the earlier cues with the same ids.
+    """
+    if not new:
+        return []
+    replaced = {c.id for c in new}
+    start = min(timeline.cue_span(c).start_ms for c in new)
+    before = nearby_cues([c for c in earlier if c.id not in replaced], start, timeline)
+    return cross_scene_problems([*before, *new], timeline)
+
+
+def nearby_cues(
+    earlier: Sequence[Cue],
+    from_ms: float,
+    timeline: Timeline,
+    spans: Mapping[str, Span] | None = None,
+) -> list[Cue]:
+    """Pick the earlier cues that can decide whether cues starting at ``from_ms`` pass.
+
+    * **Effects** of the last :data:`SFX_REPEAT_GAP_MS`: an older one is too far back
+      to be repeated.
+    * **Beds**: in start order, the latest ones back to whichever comes first of (a)
+      the first bed still playing within :data:`MAX_BED_OVERLAP_MS` of ``from_ms``
+      (for overlaps) and (b) the second-to-last bed starting before ``from_ms`` (so a
+      new bed has the same predecessor, and counts as the first change or a later
+      one, exactly as in the whole list). Older beds can't overlap a new one.
+
+    Other kinds of cue have no rule across scenes. The earlier cues keep their order,
+    and a bed left out never gets a stricter check in the smaller list, so a list of
+    earlier cues that passes still passes. ``spans`` may hold each cue's span already
+    worked out, by id, so a caller checking scene after scene doesn't redo them.
+    """
+    known = spans or {}
+    spans = {c.id: known.get(c.id) or timeline.cue_span(c) for c in earlier}
+    beds = sorted(
+        (c for c in earlier if c.type is CueType.MUSIC_BED), key=lambda c: spans[c.id].start_ms
+    )
+    starting_before = sum(1 for c in beds if spans[c.id].start_ms < from_ms)
+    first = max(0, starting_before - 2)
+    for index, bed in enumerate(beds[:first]):
+        if spans[bed.id].end_ms > from_ms - MAX_BED_OVERLAP_MS:
+            first = index
+            break
+    keep = {c.id for c in beds[first:]}
+    return [
+        c
+        for c in earlier
+        if c.id in keep
+        or (c.type is CueType.SFX and spans[c.id].start_ms > from_ms - SFX_REPEAT_GAP_MS)
+    ]
+
+
+def out_of_scene(cues: Sequence[Cue], timeline: Timeline) -> list[str]:
+    """Cues that start outside their own scene, or ambience that runs past its end.
+
+    A cue belongs to the scene of the line it is anchored to. It may start up to
+    :data:`SCENE_LEAD_MS` early, to lead in. Ambience is the scene's room, so it ends
+    with the scene (``scene_end``) at the latest. Music beds may play on into later
+    scenes; the bed timing rules check them there. One-shots are 10 s at most.
+    """
+    problems = []
+    for cue in cues:
+        scene = timeline.scenes[timeline.line_scene[cue.anchor.line_id]]
+        span = timeline.cue_span(cue)
+        if not scene.start_ms - SCENE_LEAD_MS <= span.start_ms <= scene.end_ms:
+            where = (span.start_ms - scene.start_ms) / 1000
+            problems.append(
+                f"{cue.id} starts {where:.0f} s from the start of its scene, outside it; "
+                f"anchor it to a line nearer where it plays"
+            )
+        elif cue.type is CueType.AMBIENCE and span.end_ms > scene.end_ms + SCENE_END_RING_MS:
+            over = (span.end_ms - scene.end_ms) / 1000
+            problems.append(
+                f"{cue.id} ambience runs {over:.0f} s past the end of its scene; "
+                "use until_scene_end or a shorter duration"
+            )
+    return problems
+
+
+def fade_out_under(new: Cue, cues: dict[str, Cue], timeline: Timeline) -> list[str]:
+    """Shorten every bed still playing when ``new`` starts, so it crossfades into ``new``.
+
+    Edits ``cues`` in place and returns the ids of the beds it cut short.
+    """
+    begins = timeline.cue_span(new).start_ms
+    faded = []
+    for cue_id, cue in list(cues.items()):
+        if cue.type is not CueType.MUSIC_BED or cue_id == new.id:
+            continue
+        span = timeline.cue_span(cue)
+        if span.start_ms < begins and span.end_ms > begins + BED_CROSSFADE_MS:
+            length = round(begins + BED_CROSSFADE_MS - span.start_ms)
+            cues[cue_id] = cue.model_copy(update={"duration_ms": length})
+            faded.append(cue_id)
+    return faded
 
 
 def repeated_effects(cues: Sequence[Cue], timeline: Timeline) -> list[str]:

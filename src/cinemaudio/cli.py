@@ -65,7 +65,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser("run", help="turn a project into audio, resuming a failed run")
     run.add_argument("project", type=Path, nargs="?", default=Path(), help="project folder")
-    run.add_argument("--fresh", action="store_true", help="start over instead of resuming")
+    run.add_argument(
+        "--fresh",
+        action="store_true",
+        help="start over instead of resuming, and ask the sound director model again "
+        "for scenes that fell back to the rules",
+    )
     run.add_argument("--voice", help="voice provider for this run, e.g. 'fake' for a dry run")
     run.add_argument(
         "--sound",

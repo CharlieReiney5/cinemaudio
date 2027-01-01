@@ -55,4 +55,9 @@ class ProjectState(BaseModel):
     renders: list[RenderedLine] = Field(default_factory=list)
     mix: MixResult | None = None
     review: ReviewReport | None = None
+    retry_fallbacks: bool = Field(
+        default=False,
+        description="Set by `run --fresh`: ask the sound director again for scenes that fell "
+        "back to the rules. Kept in the state so a resumed run still does it.",
+    )
     completed: Annotated[list[Stage], operator.add] = Field(default_factory=list)

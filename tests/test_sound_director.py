@@ -4,7 +4,7 @@ from collections import Counter
 
 import pytest
 
-from cinemaudio.agents import SUBMIT_DECISION, AgentStepLimitError
+from cinemaudio.agents import SUBMIT_DECISION
 from cinemaudio.config import CastSection
 from cinemaudio.fiction.adapt import build_script
 from cinemaudio.fiction.attribution import RulesAttributor
@@ -359,12 +359,21 @@ def test_agent_tool_errors_come_back_to_the_model(baker_street: Script) -> None:
     assert not any(c.id.startswith("ch01-sc01-ai") for c in result.cue_sheet.cues)
 
 
-def test_agent_gives_up_after_its_step_limit(baker_street: Script) -> None:
+def test_agent_that_gives_up_leaves_the_rules_draft(baker_street: Script) -> None:
     model = ScriptedChatModel(replies=[tool_call("list_cues") for _ in range(3)])
     timeline = timeline_for(baker_street)
+    style = STYLES[StyleName.BALANCED]
     slow = SoundDirectorAgent(lambda: model, "scripted", max_steps=3)
-    with pytest.raises(AgentStepLimitError):
-        slow.score(baker_street, timeline, Library(), STYLES[StyleName.BALANCED])
+    result = slow.score(baker_street, timeline, Library(), style)
+    rules = RulesDirector().score(baker_street, timeline, Library(), style)
+    assert result.cue_sheet.cues == rules.cue_sheet.cues
+    assert len(result.notes) == 1
+    assert "used the rules draft" in result.notes[0]
+    assert "made no decision within 3 steps" in result.notes[0]
+    first = result.trace.steps[0]
+    assert (first.tool, first.error) == ("rule:fallback", True)
+    explained = [s.result for s in result.trace.steps[1:]]
+    assert explained == [c.id for c in rules.cue_sheet.cues]  # every kept cue keeps its reason
 
 
 def test_agent_can_ask_for_a_generated_sound(baker_street: Script) -> None:
@@ -418,12 +427,13 @@ def test_agent_with_sound_off_does_nothing(baker_street: Script) -> None:
     assert result.cue_sheet.cues == []
 
 
-def test_scene_description_lists_lines_library_and_draft(baker_street: Script) -> None:
+def test_scene_description_lists_lines_and_draft(baker_street: Script) -> None:
     timeline = timeline_for(baker_street)
     scene = next(iter(baker_street.scenes()))
     draft = score(baker_street, StyleName.BALANCED)
-    text = describe_scene(scene, timeline, Library(), draft, STYLES[StyleName.BALANCED])
+    text = describe_scene(scene, timeline, draft, STYLES[StyleName.BALANCED])
     assert "Style: balanced" in text
-    assert f"[{scene.lines[0].id}]" in text
-    assert "- sfx_door_knock (sfx)" in text
+    assert f"[{scene.lines[0].id}]     0.0s" in text  # seconds from the scene's start
     assert "ch01-sc01-amb01" in text
+    assert "sfx_door_knock (sfx)" not in text  # the library is in the instructions
+    assert "- sfx_door_knock (sfx)" in agent(ScriptedChatModel(replies=[])).instructions(Library())

@@ -87,7 +87,13 @@ def _thread_config(thread_id: str) -> RunnableConfig:
 
 
 def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
-    """Run (or resume) the pipeline for ``ctx.project``."""
+    """Run (or resume) the pipeline for ``ctx.project``.
+
+    ``fresh`` starts a new run instead of resuming, and also asks the sound director
+    agent again for any scene that fell back to the rules last time (and any later
+    scene whose surrounding cues that changes). Everything else cached (spoken lines,
+    the other decisions the model made) is still reused.
+    """
     project = ctx.project
     pointer = project.state_dir / POINTER
     config_key = _run_key(ctx)
@@ -95,6 +101,7 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
         mode=project.config.project.mode,
         source_path=project.source_path,
         project_dir=project.root,
+        retry_fallbacks=fresh,  # in the checkpoint, so resuming a fresh run keeps it
     )
     with open_checkpointer(project.state_dir) as saver:
         graph = compile_pipeline(build_stages(ctx), checkpointer=saver)

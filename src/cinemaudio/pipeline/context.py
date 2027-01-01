@@ -152,4 +152,10 @@ class RunContext:
         llm = SCRIPT_LLMS.create(spec, self._provider_context(spec))
         providers = self.project.config.providers
         can = {"music": providers.music != LIBRARY, "sfx": providers.sfx != LIBRARY}
-        return SoundDirectorAgent(llm.chat_model, llm.fingerprint(), generators=can)
+        return SoundDirectorAgent(
+            llm.chat_model,
+            llm.fingerprint(),
+            generators=can,
+            cache=self.cache,
+            cache_breakpoints=llm.name == "anthropic",
+        )
