@@ -210,7 +210,11 @@ class Library:
             if not source.is_file():
                 raise LibraryError(f"{entry.id}: file not found: {source}")
             suffix = source.suffix
-        key = content_key(entry.id, entry.recipe, synth.SYNTH_VERSION, _file_stamp(source))
+        # The file's name counts as well as its stamp: sounds from one pack often have
+        # the same length (so size) and, once unzipped, the same modification time.
+        key = content_key(
+            entry.id, entry.recipe, entry.file, synth.SYNTH_VERSION, _file_stamp(source)
+        )
         dest = cache_dir / "sound" / f"{key}{suffix}"
         if not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
