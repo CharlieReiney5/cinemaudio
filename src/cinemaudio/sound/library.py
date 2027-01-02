@@ -199,10 +199,22 @@ class Library:
             suffix = ".wav"
         else:
             source = (base / (entry.file or "")).resolve()
+            if not source.is_relative_to(base.resolve()):
+                # A manifest travels with a project, so a cloned one could otherwise have
+                # any file on this machine (a credentials file, say) copied into the
+                # project's cache. Absolute paths, ``..`` and links all resolve here.
+                raise LibraryError(
+                    f"{entry.id}: {entry.file} is outside the library's folder {base}; "
+                    "keep a library's audio files in the folder of its manifest"
+                )
             if not source.is_file():
                 raise LibraryError(f"{entry.id}: file not found: {source}")
             suffix = source.suffix
-        key = content_key(entry.id, entry.recipe, synth.SYNTH_VERSION, _file_stamp(source))
+        # The file's name counts as well as its stamp: sounds from one pack often have
+        # the same length (so size) and, once unzipped, the same modification time.
+        key = content_key(
+            entry.id, entry.recipe, entry.file, synth.SYNTH_VERSION, _file_stamp(source)
+        )
         dest = cache_dir / "sound" / f"{key}{suffix}"
         if not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)

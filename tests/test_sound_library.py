@@ -1,5 +1,6 @@
 """The starter library, user manifests, the synth recipes and credits."""
 
+import os
 import wave
 from pathlib import Path
 
@@ -103,6 +104,40 @@ def test_user_manifest_adds_files(tmp_path: Path) -> None:
         library.asset(library.get("my_rain"), tmp_path, tmp_path / "cache2")
 
 
+@pytest.mark.parametrize("where", ["parent", "absolute", "link"])
+def test_a_manifest_cant_reach_files_outside_its_folder(tmp_path: Path, where: str) -> None:
+    """A cloned project's library mustn't get any file on the machine copied into it."""
+    secret = tmp_path / "home" / ".config" / "cinemaudio" / "credentials.toml"
+    secret.parent.mkdir(parents=True)
+    secret.write_text('[keys]\nelevenlabs = "sk-SECRET"\n', encoding="utf-8")
+    folder = tmp_path / "project" / "sounds"
+    folder.mkdir(parents=True)
+    file = {
+        "parent": "../../home/.config/cinemaudio/credentials.toml",
+        "absolute": secret.as_posix(),
+    }
+    if where == "link":
+        (folder / "rain.wav").symlink_to(secret)
+    manifest = write_manifest(
+        folder, USER_MANIFEST.replace('"rain.wav"', f'"{file.get(where, "rain.wav")}"')
+    )
+    library = Library.with_extras([manifest])
+    cache = tmp_path / "project" / ".cinemaudio" / "cache"
+    with pytest.raises(LibraryError, match="outside the library's folder"):
+        library.asset(library.get("my_rain"), tmp_path / "project", cache)
+    assert not cache.exists()
+
+
+def test_a_manifest_may_keep_its_files_in_subfolders(tmp_path: Path) -> None:
+    folder = tmp_path / "sounds"
+    (folder / "weather").mkdir(parents=True)
+    synth.write_wav(folder / "weather" / "rain.wav", np.zeros(4410))
+    manifest = write_manifest(folder, USER_MANIFEST.replace('"rain.wav"', '"weather/rain.wav"'))
+    library = Library.with_extras([manifest])
+    asset = library.asset(library.get("my_rain"), tmp_path, tmp_path / "cache")
+    assert (tmp_path / asset.path).is_file()
+
+
 @pytest.mark.parametrize(
     ("body", "error"),
     [
@@ -119,6 +154,23 @@ def test_bad_manifests_say_what_is_wrong(tmp_path: Path, body: str, error: str) 
     manifest = write_manifest(tmp_path, body)
     with pytest.raises(LibraryError, match=error):
         Library.with_extras([manifest])
+
+
+def test_pointing_an_entry_at_another_file_copies_that_file(tmp_path: Path) -> None:
+    """Sounds from one pack often share a length, so a size, and (unzipped) a time."""
+    folder = tmp_path / "sounds"
+    manifest = write_manifest(folder, USER_MANIFEST.replace('"rain.wav"', '"rain-1.wav"'))
+    synth.write_wav(folder / "rain-1.wav", np.zeros(4410))
+    synth.write_wav(folder / "rain-2.wav", np.full(4410, 0.5))
+    stamp = (folder / "rain-1.wav").stat().st_mtime_ns
+    os.utime(folder / "rain-2.wav", ns=(stamp, stamp))
+    before = Library.with_extras([manifest])
+    before.asset(before.get("my_rain"), tmp_path, tmp_path / "cache")
+
+    manifest.write_text(USER_MANIFEST.replace('"rain.wav"', '"rain-2.wav"'), encoding="utf-8")
+    library = Library.with_extras([manifest])
+    asset = library.asset(library.get("my_rain"), tmp_path, tmp_path / "cache")
+    assert (tmp_path / asset.path).read_bytes() == (folder / "rain-2.wav").read_bytes()
 
 
 @pytest.mark.parametrize(

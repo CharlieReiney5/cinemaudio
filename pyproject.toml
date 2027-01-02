@@ -38,6 +38,8 @@ cinemaudio = "cinemaudio.cli:main"
 
 [dependency-groups]
 dev = [
+    # The real OpenAI client, so CI checks what it sends to OpenAI-compatible hosts.
+    "langchain-openai>=1.0",
     "mypy>=1.13",
     "pytest>=8.3",
     "pytest-cov>=6.0",

@@ -1,6 +1,8 @@
 """Resuming a failed run must not reuse work made from older input files or sound style."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,7 @@ from cinemaudio.audio import AudioClip, AudioError
 from cinemaudio.config import Project
 from cinemaudio.keys import KeyStore
 from cinemaudio.pipeline.context import RunContext
-from cinemaudio.pipeline.run import run_project
+from cinemaudio.pipeline.run import CHECKPOINTS, run_project
 from cinemaudio.providers import ProviderError
 from cinemaudio.providers.fake import FakeVoice
 from cinemaudio.sound.style import StyleName
@@ -68,6 +70,26 @@ def test_a_new_sound_style_starts_a_new_run(project_dir: Path, keys: KeyStore) -
     assert not outcome.resumed
     assert outcome.state.cue_sheet is not None
     assert outcome.state.cue_sheet.cues == []
+
+
+def _threads(project: Project) -> set[str]:
+    with closing(sqlite3.connect(project.state_dir / CHECKPOINTS)) as conn:
+        return {row[0] for row in conn.execute("SELECT DISTINCT thread_id FROM checkpoints")}
+
+
+def test_only_the_latest_run_keeps_its_checkpoints(project: Project, keys: KeyStore) -> None:
+    voice = FailsOnce()
+    with pytest.raises(ProviderError):
+        run_project(RunContext(project, keys=keys, voice_override=voice))
+    failed = _threads(project)
+    assert len(failed) == 1
+
+    # --fresh gives up on the failed run; a rerun after a finished run starts another.
+    first = run_project(RunContext(project, keys=keys, voice_override=voice), fresh=True)
+    assert _threads(project) == {first.thread_id}
+    second = run_project(RunContext(project, keys=keys, voice_override=voice))
+    assert not second.resumed
+    assert _threads(project) == {second.thread_id}
 
 
 def _use_files(project_dir: Path, sound: str) -> Project:
@@ -181,3 +203,23 @@ file = "rain.wav"
 
     assert not outcome.resumed  # resuming would mix the broken copy from the cache again
     assert outcome.state.review is not None
+
+
+def test_a_cue_sheets_own_recording_edited_in_place_is_mixed_again(
+    project_dir: Path, keys: KeyStore
+) -> None:
+    recording = project_dir / "my-rain.wav"
+    write_wav(recording, render_recipe("amb_rain"))
+    cues = project_dir / "cues.json"
+    asset = {"path": "my-rain.wav", "source": "me", "license": "CC0-1.0"}
+    cues.write_text(json.dumps({"cues": [_rain_cue(asset=asset)]}), encoding="utf-8")
+    project = _use_files(project_dir, 'cues = "cues.json"')
+    first = run_project(RunContext(project, keys=keys))
+    assert first.state.mix is not None
+
+    # The user re-exports their recording under the same name; the cue sheet is unchanged.
+    write_wav(recording, render_recipe("amb_fireplace"))
+    second = run_project(RunContext(project, keys=keys))
+
+    assert second.state.mix is not None
+    assert second.state.mix.key != first.state.mix.key

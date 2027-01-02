@@ -79,7 +79,9 @@ def mix(
         gaps,
         settings,
         LEAD_IN_MS,
-        (MIXER_VERSION, cue_sheet, sound_level_db) if scored else None,
+        (MIXER_VERSION, cue_sheet, sound_level_db, _asset_stamps(cue_sheet, root))
+        if scored and cue_sheet is not None
+        else None,
     )
     manifest = out_dir / "mix.json"
     mp3 = out_dir / f"{name}.mp3"
@@ -127,6 +129,26 @@ def mix(
     )
     write_atomic(manifest, result.model_dump_json(indent=2).encode("utf-8"))
     return result, False
+
+
+def _asset_stamps(cue_sheet: CueSheet, root: Path) -> list[tuple[str, int, int] | None]:
+    """Size and modification time of each cue's audio file, for the mix key.
+
+    Library copies and generated sounds are named by their content, but a cue sheet
+    may name a file of its own (``asset.path``), which a person can re-export in
+    place. Stamped rather than hashed, like the library audio in the run key, so a
+    changed recording is mixed again at the cost of one ``stat`` per file.
+    """
+    stamps: dict[str, tuple[str, int, int] | None] = {}
+    for cue in cue_sheet.cues:
+        if cue.asset is not None and cue.asset.path not in stamps:
+            try:
+                stat = (root / cue.asset.path).stat()
+            except OSError:  # the mix reports the missing file
+                stamps[cue.asset.path] = None
+            else:
+                stamps[cue.asset.path] = (cue.asset.path, stat.st_size, stat.st_mtime_ns)
+    return list(stamps.values())
 
 
 def _previous_mix(manifest: Path) -> MixResult | None:

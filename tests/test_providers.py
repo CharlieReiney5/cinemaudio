@@ -4,6 +4,7 @@ import io
 import sys
 import types
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,17 @@ def test_ensure_file_rejects_bad_checksum(tmp_path: Path, monkeypatch: pytest.Mo
         kokoro.ensure_file(tmp_path, spec, download=False)
 
 
+def test_a_file_already_there_is_verified_too(tmp_path: Path) -> None:
+    # model_dir comes from the project file, so it may name a folder anyone filled.
+    spec = fake_model_file(tmp_path, b"expected")
+    (tmp_path / spec.name).write_bytes(b"swapped")
+    with pytest.raises(ProviderError, match="refusing to load it"):
+        kokoro.ensure_file(tmp_path, spec)
+    assert (tmp_path / spec.name).read_bytes() == b"swapped"  # not ours to delete
+    (tmp_path / spec.name).write_bytes(b"expected")
+    assert kokoro.ensure_file(tmp_path, spec, download=False) == tmp_path / spec.name
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -135,8 +147,10 @@ def test_kokoro_synthesizes_through_the_engine(
             return np.array([0.0, 0.5, -2.0], dtype=np.float32), 24_000
 
     monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Engine))
-    for spec in (kokoro.MODEL, kokoro.VOICE_PACK):
+    for name in ("MODEL", "VOICE_PACK"):  # stand-in files, pinned to their own digests
+        spec = getattr(kokoro, name)
         (tmp_path / spec.name).write_bytes(b"x")
+        monkeypatch.setattr(kokoro, name, replace(spec, sha256=hashlib.sha256(b"x").hexdigest()))
     voice = VOICES.create(
         "kokoro", context(KeyStore(environ={}), tmp_path, model_dir=str(tmp_path))
     )
@@ -221,6 +235,42 @@ def test_a_host_address_can_be_set(
     SCRIPT_LLMS.create("qwen:qwen-plus", ctx).chat_model()
     assert fake_init["base_url"] == url
     assert fake_init["api_key"] == "sk-qwen"
+
+
+def _openai_account_headers(model: Any) -> dict[str, list[str]]:
+    """The OpenAI account headers each of the model's clients would send."""
+    names = ("OpenAI-Organization", "OpenAI-Project")
+    out = {}
+    for attr in ("root_client", "root_async_client"):
+        headers = getattr(model, attr).default_headers
+        out[attr] = [name for name in names if isinstance(headers.get(name), str)]
+    return out
+
+
+@pytest.fixture
+def openai_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("langchain_openai")
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-mine")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-mine")
+
+
+@pytest.mark.usefixtures("openai_account")
+@pytest.mark.parametrize("spec", ["kimi:kimi-k3.1-pro", "deepseek:deepseek-chat"])
+def test_other_hosts_never_get_your_openai_account(
+    keys: KeyStore, tmp_path: Path, spec: str
+) -> None:
+    keys.set(spec.partition(":")[0], "sk-host")
+    model = SCRIPT_LLMS.create(spec, context(keys, tmp_path)).chat_model()
+    assert model.openai_organization is None  # type: ignore[attr-defined]
+    assert _openai_account_headers(model) == {"root_client": [], "root_async_client": []}
+
+
+@pytest.mark.usefixtures("openai_account")
+def test_openai_itself_still_gets_your_account(keys: KeyStore, tmp_path: Path) -> None:
+    keys.set("openai", "sk-openai")
+    model = SCRIPT_LLMS.create("openai:gpt-4.1-mini", context(keys, tmp_path)).chat_model()
+    both = ["OpenAI-Organization", "OpenAI-Project"]
+    assert _openai_account_headers(model) == {"root_client": both, "root_async_client": both}
 
 
 @pytest.mark.parametrize(

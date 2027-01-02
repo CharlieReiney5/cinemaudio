@@ -101,10 +101,16 @@ def run_project(ctx: RunContext, *, fresh: bool = False) -> RunOutcome:
         thread_id = None if fresh else _resumable(graph, pointer, config_key)
         resumed = thread_id is not None
         if thread_id is None:
+            superseded = (_pointer(pointer) or (None, None))[0]
             thread_id = uuid.uuid4().hex
             write_atomic(
                 pointer, json.dumps({"thread_id": thread_id, "config": config_key}).encode()
             )
+            if superseded is not None:
+                # Only the newest run can ever be resumed, and each run's checkpoints
+                # hold the whole state (the book's text and script among it), so a run
+                # left behind would only make the database grow with every rerun.
+                saver.delete_thread(superseded)
         config = _thread_config(thread_id)
         if resumed:
             ctx.report(f"resuming the last run from {', '.join(graph.get_state(config).next)}")
@@ -151,15 +157,21 @@ def _digest(path: Path) -> str | None:
         return None
 
 
-def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:
-    """Return the last run's thread if it stopped partway and its run key still matches."""
-    if not pointer.exists():
-        return None
+def _pointer(pointer: Path) -> tuple[str, str] | None:
+    """Return the last run's thread id and run key, or ``None`` if there is no usable one."""
     try:
         saved = json.loads(pointer.read_text(encoding="utf-8"))
-        thread_id, saved_key = str(saved["thread_id"]), str(saved["config"])
-    except (ValueError, KeyError, TypeError):
+        return str(saved["thread_id"]), str(saved["config"])
+    except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def _resumable(graph: Any, pointer: Path, config_key: str) -> str | None:
+    """Return the last run's thread if it stopped partway and its run key still matches."""
+    saved = _pointer(pointer)
+    if saved is None:
+        return None
+    thread_id, saved_key = saved
     if saved_key != config_key:
         return None
     snapshot = graph.get_state(_thread_config(thread_id))
