@@ -94,9 +94,21 @@ def sha256_of(path: Path) -> str:
 
 
 def ensure_file(directory: Path, spec: ModelFile, *, download: bool = True) -> Path:
-    """Return ``spec``'s path in ``directory``, downloading and verifying it if needed."""
+    """Return ``spec``'s path in ``directory``, downloading it if needed; always verified.
+
+    A file already there is checked against the pinned digest too (about a third of a
+    second for the model), not only a fresh download: ``[settings.kokoro] model_dir``
+    comes from the project file, which travels with a project, so it can name any
+    folder, and the render cache trusts the digest in the voice's fingerprint.
+    """
     path = directory / spec.name
     if path.exists():
+        if (actual := sha256_of(path)) != spec.sha256:
+            raise ProviderError(
+                f"{path} isn't the {spec.name} cinemaudio expects (SHA-256 {actual}); "
+                "refusing to load it. Delete it to download the right file, or point "
+                "model_dir at a folder with the Kokoro v1.0 files"
+            )
         return path
     if not download:
         raise ProviderError(f"Kokoro model file missing: {path}")

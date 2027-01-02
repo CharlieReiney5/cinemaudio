@@ -4,6 +4,7 @@ import io
 import sys
 import types
 import urllib.error
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,17 @@ def test_ensure_file_rejects_bad_checksum(tmp_path: Path, monkeypatch: pytest.Mo
         kokoro.ensure_file(tmp_path, spec, download=False)
 
 
+def test_a_file_already_there_is_verified_too(tmp_path: Path) -> None:
+    # model_dir comes from the project file, so it may name a folder anyone filled.
+    spec = fake_model_file(tmp_path, b"expected")
+    (tmp_path / spec.name).write_bytes(b"swapped")
+    with pytest.raises(ProviderError, match="refusing to load it"):
+        kokoro.ensure_file(tmp_path, spec)
+    assert (tmp_path / spec.name).read_bytes() == b"swapped"  # not ours to delete
+    (tmp_path / spec.name).write_bytes(b"expected")
+    assert kokoro.ensure_file(tmp_path, spec, download=False) == tmp_path / spec.name
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -135,8 +147,10 @@ def test_kokoro_synthesizes_through_the_engine(
             return np.array([0.0, 0.5, -2.0], dtype=np.float32), 24_000
 
     monkeypatch.setitem(sys.modules, "kokoro_onnx", types.SimpleNamespace(Kokoro=Engine))
-    for spec in (kokoro.MODEL, kokoro.VOICE_PACK):
+    for name in ("MODEL", "VOICE_PACK"):  # stand-in files, pinned to their own digests
+        spec = getattr(kokoro, name)
         (tmp_path / spec.name).write_bytes(b"x")
+        monkeypatch.setattr(kokoro, name, replace(spec, sha256=hashlib.sha256(b"x").hexdigest()))
     voice = VOICES.create(
         "kokoro", context(KeyStore(environ={}), tmp_path, model_dir=str(tmp_path))
     )
